@@ -1,0 +1,106 @@
+// Creates a GitHub App from a manifest: serves a page on 127.0.0.1 that
+// posts the manifest to GitHub, waits for GitHub to send the browser back
+// with a one-time code, and swaps the code for the app's ID and key.
+import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import {
+  type AppRole,
+  appManifest,
+  manifestPage,
+  manifestUrl,
+} from "./github-setup.ts";
+import { api, openBrowser } from "./gh.ts";
+
+export interface CreatedApp {
+  id: number;
+  slug: string;
+  pem: string;
+}
+
+interface Conversion {
+  id: number;
+  slug: string;
+  pem: string;
+}
+
+/** Waits for one callback with a matching state, then stops the server. */
+export async function createApp(options: {
+  owner: string;
+  isOrg: boolean;
+  name: string;
+  role: AppRole;
+  repoUrl: string;
+  onUrl: (url: string, opened: boolean) => void;
+}): Promise<CreatedApp> {
+  const state = randomBytes(16).toString("hex");
+  let port = 0;
+
+  const code = await new Promise<string>((resolve, reject) => {
+    const server = createServer((req, res) => {
+      const url = new URL(req.url ?? "/", `http://127.0.0.1:${String(port)}`);
+      if (url.pathname === "/") {
+        const manifest = appManifest(
+          options.name,
+          options.role,
+          options.repoUrl,
+          `http://127.0.0.1:${String(port)}/callback`,
+        );
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.end(
+          manifestPage(
+            manifestUrl(options.owner, options.isOrg, state),
+            manifest,
+          ),
+        );
+        return;
+      }
+      if (url.pathname === "/callback") {
+        const got = url.searchParams.get("code");
+        if (url.searchParams.get("state") !== state || got === null) {
+          res.writeHead(400).end("This link is not for this run of the CLI.");
+          return;
+        }
+        res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+        res.end(
+          `Created ${options.name}. You can close this tab and go back to the terminal.`,
+        );
+        server.close();
+        resolve(got);
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      port = (server.address() as AddressInfo).port;
+      const start = `http://127.0.0.1:${String(port)}/`;
+      options.onUrl(start, openBrowser(start));
+    });
+  });
+
+  // The code works once, for an hour, and needs no authentication.
+  const app = api("POST", `/app-manifests/${code}/conversions`) as Conversion;
+  return { id: app.id, slug: app.slug, pem: app.pem };
+}
+
+interface Installation {
+  id: number;
+  app_slug: string;
+}
+
+/** True once the app is installed with access to the repo. */
+export function installedOn(slug: string, repo: string): boolean {
+  const all = api("GET", "/user/installations?per_page=100") as {
+    installations: Installation[];
+  };
+  const mine = all.installations.find((i) => i.app_slug === slug);
+  if (mine === undefined) {
+    return false;
+  }
+  const repos = api(
+    "GET",
+    `/user/installations/${String(mine.id)}/repositories?per_page=100`,
+  ) as { repositories: { full_name: string }[] };
+  return repos.repositories.some((r) => r.full_name === repo);
+}

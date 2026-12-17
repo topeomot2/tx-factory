@@ -1,0 +1,351 @@
+#!/usr/bin/env node
+// npm create tx-factory@next: asks a few questions, then creates a GitHub
+// repo with the whole factory set up and files its first spec issue.
+// Run with --dry-run to only write the project folder and check it.
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import * as p from "@clack/prompts";
+import { createApp, installedOn } from "./apps.ts";
+import {
+  LABELS,
+  appName,
+  projectNameProblem,
+  rulesets,
+  rulesetsEnforced,
+} from "./github-setup.ts";
+import {
+  api,
+  gh,
+  has,
+  openBrowser,
+  scopes,
+  setSecret,
+  setVariable,
+  tryApi,
+} from "./gh.ts";
+import { mitLicense, readme, writeTemplate } from "./template.ts";
+
+const dryRun = process.argv.includes("--dry-run");
+// --factory-version pins other @tx-factory/* versions, e.g. to test this
+// CLI against packages already on npm.
+const pinAt = process.argv.indexOf("--factory-version");
+const version = (
+  JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+  ) as { version: string }
+).version;
+
+function run(command: string, args: string[], cwd: string, env = {}): void {
+  try {
+    execFileSync(command, args, {
+      cwd,
+      stdio: "inherit",
+      env: { ...process.env, ...env },
+    });
+  } catch {
+    stop(
+      `\`${command} ${args.join(" ")}\` failed in ${cwd}. See the output above.`,
+    );
+  }
+}
+
+function stop(message: string): never {
+  p.cancel(message);
+  process.exit(1);
+}
+
+function answer<T>(value: T): Exclude<T, symbol> {
+  if (p.isCancel(value)) {
+    stop("Cancelled. Nothing more was changed.");
+  }
+  return value as Exclude<T, symbol>;
+}
+
+async function wait(ms: number): Promise<void> {
+  await new Promise((done) => setTimeout(done, ms));
+}
+
+p.intro(`create-tx-factory ${version}${dryRun ? " (dry run)" : ""}`);
+
+// 1. Preflight
+for (const tool of ["git", "pnpm", "gh"]) {
+  if (!has(tool)) {
+    stop(`${tool} is not installed. Install it and run this again.`);
+  }
+}
+const [major = 0] = process.versions.node.split(".").map(Number);
+if (major !== 26) {
+  stop(`Node 26 is needed (this is ${process.versions.node}).`);
+}
+let login = "you";
+if (!dryRun) {
+  try {
+    login = (api("GET", "/user") as { login: string }).login;
+  } catch {
+    stop("gh is not signed in. Run `gh auth login`, then run this again.");
+  }
+  const missing = ["repo", "workflow"].filter((s) => !scopes().includes(s));
+  if (missing.length > 0) {
+    stop(`gh needs more access. Run: gh auth refresh -s ${missing.join(",")}`);
+  }
+}
+
+// 2. Questions
+const name = answer(
+  await p.text({
+    message: "Project name",
+    placeholder: "my-app",
+    validate: (v) => projectNameProblem(v ?? ""),
+  }),
+);
+const orgs = dryRun
+  ? []
+  : (api("GET", "/user/orgs") as { login: string }[]).map((o) => o.login);
+const owner =
+  orgs.length === 0
+    ? login
+    : answer(
+        await p.select({
+          message: "Where on GitHub",
+          options: [login, ...orgs].map((o) => ({ value: o, label: o })),
+          initialValue: login,
+        }),
+      );
+const isOrg = owner !== login;
+const visibility = answer(
+  await p.select({
+    message: "Visibility",
+    options: [
+      { value: "public", label: "Public" },
+      { value: "private", label: "Private" },
+    ],
+    initialValue: "public",
+  }),
+);
+const isPrivate = visibility === "private";
+const plan = dryRun
+  ? "free"
+  : ((
+      (isOrg ? api("GET", `/orgs/${owner}`) : api("GET", "/user")) as {
+        plan?: { name?: string };
+      }
+    ).plan?.name ?? "free");
+const enforced = rulesetsEnforced(isPrivate, plan);
+if (!enforced) {
+  p.note(
+    "Rulesets are not enforced on private repos on GitHub Free, so required\n" +
+      "checks will not block merges until you upgrade (Pro or Team). The\n" +
+      "factory still works; only main's protection is missing.",
+    "Heads up",
+  );
+  answer(await p.confirm({ message: "Continue with a private repo anyway?" }));
+}
+const idea = answer(
+  await p.text({
+    message: "First feature, in a sentence or two (Enter to skip)",
+    placeholder: "A health check endpoint that says the app is up",
+    defaultValue: "",
+  }),
+);
+
+const repo = `${owner}/${name}`;
+const repoUrl = `https://github.com/${repo}`;
+const dir = resolve(name);
+
+// 3. Files
+const s = p.spinner();
+s.start("Writing the project");
+const builderName = appName(owner, name, "builder");
+const reviewerName = appName(owner, name, "reviewer");
+await writeTemplate(dir, {
+  name,
+  owner: login,
+  // Final slugs come from GitHub; fixed below if GitHub changed them.
+  builderSlug: builderName,
+  reviewerSlug: reviewerName,
+  factoryVersion: pinAt === -1 ? version : (process.argv[pinAt + 1] ?? version),
+});
+writeFileSync(resolve(dir, "README.md"), readme(name, repo));
+writeFileSync(
+  resolve(dir, "LICENSE"),
+  mitLicense(owner, new Date().getFullYear()),
+);
+s.stop("Project written");
+
+s.start("Installing and checking (pnpm install, pnpm check)");
+run("pnpm", ["install"], dir);
+run("pnpm", ["check"], dir);
+s.stop("Installed and checked");
+
+if (dryRun) {
+  p.outro(`Dry run done: ${dir}. Nothing was created on GitHub.`);
+  process.exit(0);
+}
+
+// 4. Repo and first commit
+s.start(`Creating ${repo}`);
+api("POST", isOrg ? `/orgs/${owner}/repos` : "/user/repos", {
+  name,
+  private: isPrivate,
+  delete_branch_on_merge: true,
+  allow_auto_merge: false,
+});
+s.stop(`Created ${repoUrl}`);
+
+// 5 and 6. Apps, from manifests, then installed on the repo
+const apps: Record<"builder" | "reviewer", { id: number; slug: string }> = {
+  builder: { id: 0, slug: "" },
+  reviewer: { id: 0, slug: "" },
+};
+for (const role of ["builder", "reviewer"] as const) {
+  p.note(
+    `GitHub will show a prefilled page for the ${role} app. Check it and click\n` +
+      "Create GitHub App. The ID and key come back here and are stored as\n" +
+      "secrets; you never copy them.",
+    `${role} app`,
+  );
+  const app = await createApp({
+    owner,
+    isOrg,
+    name: role === "builder" ? builderName : reviewerName,
+    role,
+    repoUrl,
+    onUrl: (url, opened) => {
+      p.log.info(
+        opened ? `Opened ${url}` : `Open this in your browser: ${url}`,
+      );
+    },
+  });
+  const ROLE = role.toUpperCase();
+  setSecret(repo, `FACTORY_${ROLE}_APP_ID`, String(app.id));
+  setSecret(repo, `FACTORY_${ROLE}_PRIVATE_KEY`, app.pem);
+  apps[role] = { id: app.id, slug: app.slug };
+  p.log.success(`${app.slug} created; its ID and key are stored as secrets`);
+}
+
+for (const role of ["builder", "reviewer"] as const) {
+  const { slug } = apps[role];
+  const url = `https://github.com/apps/${slug}/installations/new`;
+  p.log.info(
+    `${openBrowser(url) ? "Opened" : "Open"} ${url}\nChoose ${repo} (or all repositories) and click Install.`,
+  );
+  s.start(`Waiting for ${slug} to be installed on ${repo}`);
+  while (!installedOn(slug, repo)) {
+    await wait(5000);
+  }
+  s.stop(`${slug} installed`);
+}
+
+// factory.json names the apps by their final slugs.
+const manifestPath = resolve(dir, "factory.json");
+const factory = readFileSync(manifestPath, "utf8")
+  .replace(`${builderName}[bot]`, `${apps.builder.slug}[bot]`)
+  .replace(`${reviewerName}[bot]`, `${apps.reviewer.slug}[bot]`);
+writeFileSync(manifestPath, factory);
+
+s.start("Committing and pushing main");
+run("git", ["init", "-q", "-b", "main"], dir);
+run("git", ["add", "-A"], dir);
+// The one commit made without hooks: it adds locked files to main.
+run("git", ["commit", "-q", "-m", "Start the project from tx-factory"], dir, {
+  LEFTHOOK: "0",
+});
+run("git", ["remote", "add", "origin", `${repoUrl}.git`], dir);
+run("git", ["push", "-q", "-u", "origin", "main"], dir);
+s.stop("main pushed");
+
+// 7. Engine keys and settings
+p.note(
+  "The planner, tester and implementer run Claude Code; the reviewer runs\n" +
+    "Codex (a different vendor). Keys go straight to repo secrets.",
+  "Agent keys",
+);
+const claude = answer(
+  await p.password({
+    message: "Claude Code token (from `claude setup-token`)",
+  }),
+);
+setSecret(repo, "CLAUDE_CODE_OAUTH_TOKEN", claude);
+const openai = answer(await p.password({ message: "OpenAI API key" }));
+setSecret(repo, "OPENAI_API_KEY", openai);
+setVariable(repo, "FACTORY_ENABLED", "false");
+
+s.start("Labels and rulesets");
+for (const label of LABELS) {
+  tryApi("POST", `/repos/${repo}/labels`, label);
+}
+if (enforced) {
+  for (const ruleset of rulesets(apps.reviewer.id)) {
+    api("POST", `/repos/${repo}/rulesets`, ruleset);
+  }
+}
+s.stop(
+  enforced
+    ? "Labels and rulesets created"
+    : "Labels created (rulesets skipped)",
+);
+
+// 8. First spec issue, smoke test, switch on
+const issueBody = readFileSync(
+  resolve(dir, ".github/ISSUE_TEMPLATE/spec.md"),
+  "utf8",
+)
+  .replace(/^---[\s\S]*?---\n/, "")
+  .replace(
+    "## Spec\n",
+    `## Spec\n\n${idea === "" ? "A health check that says the app is up." : idea}\n`,
+  );
+const issue = api("POST", `/repos/${repo}/issues`, {
+  title: `Spec: ${idea === "" ? "health check" : idea.slice(0, 60)}`,
+  body: issueBody,
+  labels: ["spec"],
+}) as { number: number; html_url: string };
+
+s.start("Smoke test: both apps sign in from Actions");
+gh([
+  "workflow",
+  "run",
+  "factory-smoke.yml",
+  "-R",
+  repo,
+  "-f",
+  `issue=${String(issue.number)}`,
+]);
+await wait(10000);
+let conclusion = "";
+for (let i = 0; i < 60 && conclusion === ""; i++) {
+  const runs = api(
+    "GET",
+    `/repos/${repo}/actions/workflows/factory-smoke.yml/runs?per_page=1`,
+  ) as { workflow_runs: { status: string; conclusion: string | null }[] };
+  const latest = runs.workflow_runs[0];
+  if (latest?.status === "completed") {
+    conclusion = latest.conclusion ?? "";
+  } else {
+    await wait(5000);
+  }
+}
+if (conclusion !== "success") {
+  s.stop("Smoke test did not pass");
+  stop(
+    `The smoke test ${conclusion === "" ? "did not finish" : `ended: ${conclusion}`}. ` +
+      `See ${repoUrl}/actions. FACTORY_ENABLED stays false until it passes.`,
+  );
+}
+setVariable(repo, "FACTORY_ENABLED", "true");
+s.stop("Smoke test passed; the factory is on");
+
+p.note(
+  [
+    `Repo:        ${repoUrl}`,
+    `First spec:  ${issue.html_url}`,
+    `Apps:        https://github.com/apps/${apps.builder.slug}, https://github.com/apps/${apps.reviewer.slug}`,
+    `Settings:    ${repoUrl}/settings/variables/actions`,
+    "",
+    "Refine the spec issue with any tool until Spec lint is happy, then add",
+    "the `approved` label. The factory takes it from there.",
+  ].join("\n"),
+  "Done",
+);
+p.outro(`cd ${name}`);

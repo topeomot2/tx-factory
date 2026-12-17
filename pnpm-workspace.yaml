@@ -5,6 +5,7 @@ packages:
 # One version of each shared tool for the whole repo.
 # Packages ask for it with "catalog:" instead of a version range.
 catalog:
+  "@clack/prompts": 1.9.0
   "@eslint/js": 10.0.1
   "@stryker-mutator/api": 10.1.1
   "@stryker-mutator/core": 10.1.1

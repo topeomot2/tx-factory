@@ -17,5 +17,5 @@ jobs:
     permissions:
       contents: read
       issues: read
-    uses: topeomot2/tx-factory/.github/workflows/approval.yml@v0.1.0-next.0
+    uses: topeomot2/tx-factory/.github/workflows/approval.yml@v0.1.0-next.1
     secrets: inherit
