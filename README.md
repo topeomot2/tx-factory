@@ -16,8 +16,42 @@ is the first project built on it.
 | `packages/services`       | `@tx-factory/services` | Starts a project's compose services for integration tests                                                          |
 | `specs/modules/checks.md` |                        | The spec the checks are tested against                                                                             |
 
-Still to come: the reusable workflows, the project template (skills,
-`AGENTS.md`, rules docs, spec templates) and the CLI.
+## Using the packages
+
+Each package is published to npm as JavaScript (`pnpm build` writes it to
+`dist/`); inside this repo the TypeScript source runs directly. The checks
+run through one command, from a project's root:
+
+```sh
+pnpm add -D @tx-factory/checks @tx-factory/config
+pnpm exec tx-checks locks
+pnpm exec tx-checks hooks/check-msg .git/COMMIT_EDITMSG
+```
+
+`@tx-factory/services` looks for `compose.yaml` in the current folder or
+above it.
+
+## Releasing
+
+Set the same version in every `packages/*/package.json`, merge, then push
+a tag such as `v0.1.0`. The Release workflow checks that the tag matches,
+runs the checks and publishes all packages. A prerelease version and tag
+such as `v0.1.0-next.0` publishes under npm's `next` tag, so it is only
+installed when asked for by version or `@next`. It needs an `NPM_TOKEN` repo
+secret that can publish to the `@tx-factory` npm scope.
+
+## Workflows
+
+The factory's agent workflows (approval, build, review, merge, spec lint,
+digest, owner-review recheck, smoke test) are reusable workflows in
+`.github/workflows/`. A project calls them from short files in its own
+`.github/workflows/`; `template/.github/workflows/` holds those callers and
+the three check workflows that stay local (its README says why). The
+callers pin the release tag, e.g. `@v0.1.0-next.0`, the same tag that publishes
+the npm packages.
+
+Still to come: the rest of the project template (skills, `AGENTS.md`,
+rules docs, spec templates) and the CLI.
 
 ## Working on it
 

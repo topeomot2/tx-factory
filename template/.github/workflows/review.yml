@@ -1,0 +1,19 @@
+name: Review
+
+# Calls the factory's shared review workflow, pinned to a release.
+# Triggers and concurrency stay here; the jobs live in tx-factory.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions: {}
+
+jobs:
+  review:
+    permissions:
+      contents: read
+    uses: topeomot2/tx-factory/.github/workflows/review.yml@v0.1.0-next.0
+    secrets: inherit

@@ -1,0 +1,127 @@
+name: Owner review
+
+# Matches every PR against the ownerReview rules in factory.json
+# (pnpm check:owner-review). When a rule matches it adds the `owner-review`
+# label and keeps one comment saying which rules matched, and (phase 4) the
+# check fails until an approver approves the PR's latest commit. A PR an
+# approver opened passes: only the owner merges it. `Owner review` is a
+# required check on main, and merge.yml needs it on impl PRs too. It runs
+# the check from main and only reads the PR's diff: no code from the PR
+# runs here.
+#
+# A review does not start it directly: owner-review-recheck.yml re-runs
+# the latest run of this workflow for the PR's head commit. GitHub's
+# required check counts the check run from the pull_request event's run,
+# so a separate run from the review event would never clear a failure.
+#
+# It uses pull_request, not pull_request_target: GitHub blocks
+# pull_request_target on public repositories by default (December 2026).
+# PRs come from branches in this repo, so the token can still label and
+# comment. The workflow file itself comes from the PR's branch; the builder
+# app cannot change workflows, and .github/ needs the owner's review.
+on:
+  pull_request:
+    types:
+      [
+        opened,
+        synchronize,
+        reopened,
+        ready_for_review,
+        edited,
+        labeled,
+        unlabeled,
+      ]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: owner-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  owner-review:
+    name: Owner review
+    # The workflow's own label change would start it again.
+    if: >-
+      !((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
+      github.event.sender.login == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the PR's commits (not run, only compared)
+        run: git fetch --no-tags origin "+refs/pull/$PR/head:refs/remotes/pr/head" "$BASE_SHA"
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Labels, without the one this workflow added itself
+        id: labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          labels="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '[.[].name] | join(",")')"
+          by="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/events?per_page=100" \
+            --jq '.[] | select(.event == "labeled" and .label.name == "owner-review") | .actor.login' | tail -n 1)"
+          if [ "$by" = "github-actions[bot]" ]; then
+            labels="$(tr ',' '\n' <<< "$labels" | grep -vx 'owner-review' | paste -sd, - || true)"
+            echo "ours=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "labels=$labels" >> "$GITHUB_OUTPUT"
+      - name: pnpm check:owner-review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIFF_RANGE: ${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_LABELS: ${{ steps.labels.outputs.labels }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          pnpm --silent check:owner-review
+          cat reports/owner-review.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Label and comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OURS: ${{ steps.labels.outputs.ours }}
+        run: |
+          matched="$(jq -r .matched reports/owner-review.json)"
+          if [ "$matched" = "true" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f "labels[]=owner-review" --silent
+          elif [ "$OURS" = "true" ]; then
+            # Only a label this workflow added; one a person or agent added stays.
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/owner-review" --silent || true
+          fi
+          comment="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- owner-review -->"))) | .id' | head -n 1)"
+          if [ -n "$comment" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment" -F body=@reports/owner-review.md --silent
+          elif [ "$matched" = "true" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@reports/owner-review.md --silent
+          fi
+      - name: Wait for an approver when a rule matched
+        run: |
+          # main's CLI before phase 4 wrote no verdict: the PR adding this step.
+          if ! jq -e 'has("pass")' reports/owner-review.json > /dev/null; then
+            echo "main's check:owner-review gives no verdict yet (shadow mode)"
+            exit 0
+          fi
+          reason="$(jq -r .reason reports/owner-review.json)"
+          echo "$reason" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(jq -r .pass reports/owner-review.json)" != "true" ]; then
+            echo "::error::$reason"
+            exit 1
+          fi
+          echo "$reason"

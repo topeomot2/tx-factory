@@ -1,0 +1,21 @@
+name: Spec lint
+
+# Calls the factory's shared spec-lint workflow, pinned to a release.
+# Triggers and concurrency stay here; the jobs live in tx-factory.
+on:
+  issues:
+    types: [opened, edited, labeled, reopened]
+
+concurrency:
+  group: spec-lint-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  spec_lint:
+    permissions:
+      contents: read
+      issues: write
+    uses: topeomot2/tx-factory/.github/workflows/spec-lint.yml@v0.1.0-next.0
+    secrets: inherit

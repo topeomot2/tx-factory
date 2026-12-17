@@ -1,4 +1,5 @@
-import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { DockerComposeEnvironment, Wait } from "testcontainers";
 
 /** Connection details for the services a test run can use. */
@@ -12,7 +13,20 @@ export interface RunningServices {
   stop(): Promise<void>;
 }
 
-const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+/** The nearest folder at or above `from` that holds `compose.yaml`. */
+function composeRoot(from: string): string {
+  let dir = resolve(from);
+  for (;;) {
+    if (existsSync(join(dir, "compose.yaml"))) {
+      return dir;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) {
+      throw new Error(`No compose.yaml found in ${from} or above it`);
+    }
+    dir = parent;
+  }
+}
 
 /**
  * Starts the services in `compose.yaml` for tests, each on a free port, and
@@ -35,7 +49,7 @@ export async function startServices(): Promise<RunningServices> {
   }
 
   const environment = await new DockerComposeEnvironment(
-    repoRoot,
+    composeRoot(process.cwd()),
     "compose.yaml",
   )
     .withEnvironment({

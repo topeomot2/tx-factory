@@ -1,0 +1,17 @@
+name: Owner review recheck
+
+# Calls the factory's shared owner-review-recheck workflow, pinned to a release.
+# Triggers and concurrency stay here; the jobs live in tx-factory.
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions: {}
+
+jobs:
+  owner_review_recheck:
+    permissions:
+      actions: write
+      contents: read
+    uses: topeomot2/tx-factory/.github/workflows/owner-review-recheck.yml@v0.1.0-next.0
+    secrets: inherit

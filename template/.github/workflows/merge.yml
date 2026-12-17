@@ -1,0 +1,25 @@
+name: Merge
+
+# Calls the factory's shared merge workflow, pinned to a release.
+# Triggers and concurrency stay here; the jobs live in tx-factory.
+on:
+  # Check workflows that run on the PR itself. (A workflow_run-triggered
+  # workflow such as Review runs on main, so its branch says nothing.)
+  workflow_run:
+    workflows: [CI, Owner review, Mutation testing]
+    types: [completed]
+  # The reviewer app's Agent review check, set by review.yml.
+  check_run:
+    types: [completed]
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  merge:
+    permissions:
+      contents: read
+    uses: topeomot2/tx-factory/.github/workflows/merge.yml@v0.1.0-next.0
+    secrets: inherit

@@ -13,7 +13,8 @@
     "test": "turbo run test",
     "test:mutation": "turbo run test:mutation",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "build": "turbo run build"
   },
   "prettier": "@tx-factory/config/prettier",
   "devDependencies": {

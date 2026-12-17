@@ -1,0 +1,107 @@
+name: Mutation testing
+
+# Nightly at 07:00 UTC, or by hand from the Actions tab: every package.
+# On a pull request: only the changed files each package's
+# stryker.config.js mutates (pnpm mutation:targets). Each package must
+# kill at least factory.json "mutation.floor" (70%) of the mutants its unit
+# and property tests cover on those files (pnpm mutation:floor); a failed
+# Stryker run fails too. `Stryker (changed files)` is a required check on
+# main. Read the reports in the run's artifacts.
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    name: Stryker
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      CI: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:mutation
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-reports
+          path: "**/reports/mutation/"
+          retention-days: 30
+
+  changed:
+    name: Stryker (changed files)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: mutation-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      CI: true
+      BASE_REF: origin/${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Mutate the changed files, hold them to the floor
+        run: |
+          set -euo pipefail
+          targets="$(pnpm --silent mutation:targets)"
+          floor="$(jq -r .mutation.floor factory.json)"
+          {
+            echo "### Mutation score on changed files (floor ${floor}%)"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(jq length <<< "$targets")" = "0" ]; then
+            echo "No changed file is mutated." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          paths=()
+          while read -r target; do
+            path="$(jq -r .path <<< "$target")"
+            files="$(jq -r '.files | join(",")' <<< "$target")"
+            paths+=("$path")
+            # A failed run leaves no report, which pnpm mutation:floor fails.
+            rm -f "$path/reports/mutation/mutation.json"
+            log="$RUNNER_TEMP/stryker-${path//\//-}.log"
+            if ! (cd "$path" && pnpm exec stryker run --mutate "$files") 2>&1 | tee "$log"; then
+              if grep -q "No tests were executed" "$log"; then
+                # No unit or property test reaches these files (code only
+                # integration or E2E tests cover): no covered mutants, so
+                # no score, the same as a report of NoCoverage mutants.
+                echo "::notice::No unit or property test reaches the changed files in $path"
+                mkdir -p "$path/reports/mutation"
+                echo '{"files":{}}' > "$path/reports/mutation/mutation.json"
+              else
+                echo "::error::Stryker failed in $path"
+              fi
+            fi
+          done < <(jq -c '.[]' <<< "$targets")
+          status=0
+          pnpm --silent mutation:floor "${paths[@]}" > "$RUNNER_TEMP/floor.md" || status=$?
+          cat "$RUNNER_TEMP/floor.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-reports-changed
+          path: "**/reports/mutation/"
+          if-no-files-found: ignore
+          retention-days: 14
