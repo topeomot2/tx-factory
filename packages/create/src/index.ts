@@ -219,11 +219,70 @@ const repo = `${owner}/${name}`;
 const repoUrl = `https://github.com/${repo}`;
 const dir = resolve(name);
 
+const builderName = appName(owner, name, "builder");
+const reviewerName = appName(owner, name, "reviewer");
+
+// 2b. Readiness: everything the run needs, checked before anything is
+// made, so it can't stop halfway for a reason known up front.
+if (!dryRun) {
+  const problems: string[] = [];
+  // `git var` fails exactly when a commit would, for want of a name or email.
+  for (const ident of ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"]) {
+    try {
+      execFileSync("git", ["var", ident], { stdio: "pipe" });
+    } catch {
+      problems.push(
+        'git has no name or email, so the first commit would fail. Run: git config --global user.name "Your Name" and git config --global user.email "you@example.com"',
+      );
+      break;
+    }
+  }
+  if (isOrg) {
+    const membership = tryApi("GET", `/user/memberships/orgs/${owner}`) as
+      { role?: string; state?: string } | undefined;
+    if (membership?.state !== "active" || membership.role !== "admin") {
+      problems.push(
+        `You are not an owner of ${owner}. Creating its repo and GitHub Apps needs an owner.`,
+      );
+    }
+  }
+  for (const appSlug of [builderName, reviewerName]) {
+    if (tryApi("GET", `/apps/${appSlug}`) !== undefined) {
+      problems.push(
+        `A GitHub App named ${appSlug} already exists (app names are unique on GitHub). ` +
+          `If it's left from an earlier run, delete it at https://github.com/settings/apps/${appSlug}/advanced.`,
+      );
+    }
+  }
+  try {
+    const base = process.env["GITHUB_API_URL"] ?? "https://api.github.com";
+    const response = await fetch(`${base}/zen`, {
+      headers: { "user-agent": "tx-factory-create" },
+    });
+    if (!response.ok && response.status !== 403) {
+      problems.push(
+        `Node can't reach ${base} (HTTP ${String(response.status)}).`,
+      );
+    }
+  } catch (error) {
+    problems.push(
+      `Node can't reach the GitHub API, which it needs to see the app installs: ${String(error)}`,
+    );
+  }
+  if (problems.length > 0) {
+    stop(
+      `Nothing was created. Fix these first:\n${problems.map((x) => `  - ${x}`).join("\n")}`,
+    );
+  }
+  p.log.success(
+    `Ready: gh has repo and workflow access as ${login}, ${owner === login ? "your account" : `you own ${owner}`}, ` +
+      "the repo and app names are free, git can commit, and the GitHub API is reachable.",
+  );
+}
+
 // 3. Files
 const s = p.spinner();
 s.start("Writing the project");
-const builderName = appName(owner, name, "builder");
-const reviewerName = appName(owner, name, "reviewer");
 await writeTemplate(dir, {
   name,
   owner: login,
