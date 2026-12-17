@@ -1,0 +1,59 @@
+name: Spec lint
+
+# Reusable workflow: a project calls it from its own
+# .github/workflows/spec-lint.yml, which keeps the triggers and concurrency.
+
+# Checks a spec issue's shape (pnpm spec:lint) as soon as it is opened or
+# edited, before the owner adds "approved", and keeps one comment on the
+# issue up to date with what to fix. The approval workflow runs the same
+# check and stops before planning while it fails. Issue events run this
+# file from main only, so a branch cannot change what it does.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  lint:
+    name: Lint spec issue
+    if: >-
+      contains(github.event.issue.labels.*.name, 'spec') &&
+      github.event.issue.state == 'open' &&
+      (github.event.action != 'labeled' ||
+       github.event.label.name == 'spec' ||
+       github.event.label.name == 'approved')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Comment on the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          status=0
+          pnpm --silent spec:lint "$ISSUE" --comment > comment.md || status=$?
+          # The workflow's own earlier comment, if any (marked by the CLI).
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments?per_page=100" \
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- spec-issue-lint -->")))] | last | .id // empty')"
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing" \
+              -F body=@comment.md --silent
+          elif [ "$status" -ne 0 ]; then
+            # A clean issue gets no comment unless it once had problems.
+            gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" \
+              -F body=@comment.md --silent
+          fi
+          {
+            echo "## Spec issue #$ISSUE"
+            cat comment.md
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

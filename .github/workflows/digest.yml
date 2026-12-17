@@ -1,0 +1,44 @@
+name: Weekly digest
+
+# Reusable workflow: a project calls it from its own
+# .github/workflows/digest.yml, which keeps the triggers and concurrency.
+
+# Phase 4: agents merge factory PRs without the owner. Every Monday at
+# 07:00 UTC (or by hand from the Actions tab) this opens an issue listing
+# the PRs merged in the last factory.json "digest.days" days (default 7)
+# that no approver approved or merged
+# (pnpm factory:digest), for a quick look after the fact. No issue when
+# there are none. No model runs here.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  digest:
+    name: Digest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Open the digest issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          checks() { npx --yes --package "@tx-factory/checks@$(jq -r '.devDependencies["@tx-factory/checks"] // "latest"' package.json)" -- tx-checks "$@"; }
+          digest="$(checks digest)"
+          if [ -z "$digest" ]; then
+            echo "Every PR merged this week had an approver; no issue." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          jq '{title, body, labels: ["digest"]}' <<< "$digest" \
+            | gh api "repos/$GITHUB_REPOSITORY/issues" --input - --jq '"Opened \(.html_url)"' | tee -a "$GITHUB_STEP_SUMMARY"

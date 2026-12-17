@@ -1,0 +1,19 @@
+name: Weekly digest
+
+# Calls the factory's shared digest workflow, pinned to a release.
+# Triggers and concurrency stay here; the jobs live in tx-factory.
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  digest:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    uses: topeomot2/tx-factory/.github/workflows/digest.yml@v0.1.0
+    secrets: inherit
