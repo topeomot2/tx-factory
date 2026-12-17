@@ -21,9 +21,15 @@ export function baseRef(): string {
 /** The branch being checked. GitHub sets GITHUB_HEAD_REF on pull requests. */
 export function headBranch(): string {
   const fromCI = process.env["GITHUB_HEAD_REF"];
-  return fromCI !== undefined && fromCI !== ""
-    ? fromCI
-    : git("rev-parse", "--abbrev-ref", "HEAD");
+  if (fromCI !== undefined && fromCI !== "") {
+    return fromCI;
+  }
+  try {
+    // Also works before the first commit, where rev-parse fails.
+    return git("symbolic-ref", "--short", "-q", "HEAD");
+  } catch {
+    return git("rev-parse", "--abbrev-ref", "HEAD"); // Detached: "HEAD".
+  }
 }
 
 /** Files changed on this branch since it left the base branch. */

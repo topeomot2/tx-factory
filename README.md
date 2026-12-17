@@ -14,6 +14,8 @@ is the first project built on it.
 | `packages/checks`         | `@tx-factory/checks`   | The factory's rules as scripts: locks, red proof, spec IDs, spec lint, owner review, merge decision, hooks, digest |
 | `packages/config`         | `@tx-factory/config`   | Shared tsconfig, ESLint, Prettier, Vitest and Stryker settings                                                     |
 | `packages/services`       | `@tx-factory/services` | Starts a project's compose services for integration tests                                                          |
+| `packages/create`         | `create-tx-factory`    | The CLI that starts a new project: `npm create tx-factory@next`                                                    |
+| `template/`               |                        | What the CLI copies into a new project (see `template/TEMPLATE.md`)                                                |
 | `specs/modules/checks.md` |                        | The spec the checks are tested against                                                                             |
 
 ## Using the packages
@@ -47,11 +49,8 @@ digest, owner-review recheck, smoke test) are reusable workflows in
 `.github/workflows/`. A project calls them from short files in its own
 `.github/workflows/`; `template/.github/workflows/` holds those callers and
 the three check workflows that stay local (its README says why). The
-callers pin the release tag, e.g. `@v0.1.0-next.0`, the same tag that publishes
+callers pin the release tag, e.g. `@v0.1.0-next.1`, the same tag that publishes
 the npm packages.
-
-Still to come: the rest of the project template (skills, `AGENTS.md`,
-rules docs, spec templates) and the CLI.
 
 ## Working on it
 
