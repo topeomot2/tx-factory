@@ -209,9 +209,20 @@ export function rulesets(reviewerAppId: number): Record<string, unknown>[] {
   ];
 }
 
-/** Rulesets are enforced on public repos, or on any repo on a paid plan. */
-export function rulesetsEnforced(isPrivate: boolean, plan: string): boolean {
-  return !isPrivate || plan !== "free";
+/**
+ * Whether GitHub enforces rulesets on the repo: always on public repos, on
+ * private ones only on a paid plan. Undefined when the plan is unknown,
+ * which is usual: GitHub hides the plan unless the token has the `user`
+ * scope (or, for an organization, the caller is an owner).
+ */
+export function rulesetsEnforced(
+  isPrivate: boolean,
+  plan: string | undefined,
+): boolean | undefined {
+  if (!isPrivate) {
+    return true;
+  }
+  return plan === undefined ? undefined : plan !== "free";
 }
 
 /**

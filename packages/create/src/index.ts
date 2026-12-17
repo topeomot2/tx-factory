@@ -175,15 +175,24 @@ const visibility = answer(
   }),
 );
 const isPrivate = visibility === "private";
+// GitHub only shows the plan to a token with the `user` scope (or an org
+// owner), so it is often unknown.
 const plan = dryRun
-  ? "free"
-  : ((
-      (isOrg ? api("GET", `/orgs/${owner}`) : api("GET", "/user")) as {
-        plan?: { name?: string };
-      }
-    ).plan?.name ?? "free");
+  ? undefined
+  : (
+      tryApi("GET", isOrg ? `/orgs/${owner}` : "/user") as
+        { plan?: { name?: string } } | undefined
+    )?.plan?.name;
 const enforced = rulesetsEnforced(isPrivate, plan);
-if (!enforced) {
+if (enforced === undefined) {
+  p.note(
+    "GitHub doesn't show your plan to this login. On GitHub Free, rulesets\n" +
+      "are not enforced on private repos, so required checks won't block\n" +
+      "merges. The CLI will try to create them and tell you if GitHub refuses.",
+    "Heads up",
+  );
+}
+if (enforced === false) {
   p.note(
     "Rulesets are not enforced on private repos on GitHub Free, so required\n" +
       "checks will not block merges until you upgrade (Pro or Team). The\n" +
@@ -378,16 +387,29 @@ s.start("Labels and rulesets");
 for (const label of LABELS) {
   tryApi("POST", `/repos/${repo}/labels`, label);
 }
-if (enforced) {
+let rulesetsMade = 0;
+let rulesetError = "";
+if (enforced !== false) {
   for (const ruleset of rulesets(apps.reviewer.id)) {
-    api("POST", `/repos/${repo}/rulesets`, ruleset);
+    try {
+      api("POST", `/repos/${repo}/rulesets`, ruleset);
+      rulesetsMade++;
+    } catch (error) {
+      rulesetError = error instanceof Error ? error.message : String(error);
+    }
   }
 }
 s.stop(
-  enforced
-    ? "Labels and rulesets created"
-    : "Labels created (rulesets skipped)",
+  enforced === false
+    ? "Labels created (rulesets skipped)"
+    : `Labels and ${String(rulesetsMade)} of 3 rulesets created`,
 );
+if (rulesetError !== "") {
+  p.log.warn(
+    `GitHub refused a ruleset (on GitHub Free it needs a public repo):\n${rulesetError}\n` +
+      `Add them later under ${repoUrl}/settings/rules.`,
+  );
+}
 
 // 8. First spec issue, smoke test, switch on
 const issueBody = readFileSync(
