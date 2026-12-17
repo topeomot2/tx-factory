@@ -56,7 +56,8 @@ the npm packages.
 
 ## Working on it
 
-Node 26 and pnpm (through corepack):
+Node 22.22+, 24.11+ or 26+ (`.nvmrc` pins the version used here) and pnpm
+(through corepack):
 
 ```sh
 pnpm install

@@ -15,7 +15,7 @@ jobs:
   factory_smoke:
     permissions:
       contents: read
-    uses: topeomot2/tx-factory/.github/workflows/factory-smoke.yml@v0.1.0-next.2
+    uses: topeomot2/tx-factory/.github/workflows/factory-smoke.yml@v0.1.0-next.3
     with:
       issue: ${{ inputs.issue }}
     secrets: inherit

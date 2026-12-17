@@ -23,7 +23,7 @@ docs/rules/          typescript.md, tdd.md, testing.md, automation.md
 LICENSES/            notices for adapted third-party text
 ```
 
-pnpm workspaces + Turborepo, ESM, Node 26 (`.nvmrc`). TypeScript runs
+pnpm workspaces + Turborepo, ESM, Node 22.22+, 24.11+ or 26+ (`.nvmrc` pins the version). TypeScript runs
 directly in Node; there is no build step. The checks, shared config and
 test services come from the `@tx-factory/*` packages (tx-factory). Integration and E2E tests need a
 running Docker daemon.

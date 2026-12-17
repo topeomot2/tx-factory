@@ -13,7 +13,7 @@ The CLI replaces these in every file it copies:
 | `{{owner}}`          | the GitHub login of the owner (the first approver) |
 | `{{builderSlug}}`    | the builder GitHub App's slug                      |
 | `{{reviewerSlug}}`   | the reviewer GitHub App's slug                     |
-| `{{factoryVersion}}` | the `@tx-factory/*` version, e.g. `0.1.0-next.2`   |
+| `{{factoryVersion}}` | the `@tx-factory/*` version, e.g. `0.1.0-next.3`   |
 
 `gitignore` is copied as `.gitignore` (npm drops files named `.gitignore`
 from published packages).
@@ -21,7 +21,7 @@ from published packages).
 ## Generated, not copied
 
 The CLI writes these from the answers to its questions: `README.md`,
-`LICENSE`, `compose.yaml`, the apps and their `factory.json` entries
+`LICENSE`, `.nvmrc` (the Node version that ran the CLI), `compose.yaml`, the apps and their `factory.json` entries
 (`apps`, `services`, the `merge.checks` that exist), and the starter
 contracts in `packages/contracts`.
 
