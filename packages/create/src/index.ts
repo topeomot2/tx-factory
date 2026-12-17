@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// npm create tx-factory@next: asks a few questions, then creates a GitHub
+// npm create @tx-factory@next: asks a few questions, then creates a GitHub
 // repo with the whole factory set up and files its first spec issue.
 // Run with --dry-run to only write the project folder and check it.
 import { execFileSync } from "node:child_process";
@@ -66,7 +66,7 @@ async function wait(ms: number): Promise<void> {
   await new Promise((done) => setTimeout(done, ms));
 }
 
-p.intro(`create-tx-factory ${version}${dryRun ? " (dry run)" : ""}`);
+p.intro(`@tx-factory/create ${version}${dryRun ? " (dry run)" : ""}`);
 
 // 1. Preflight
 for (const tool of ["git", "pnpm", "gh"]) {

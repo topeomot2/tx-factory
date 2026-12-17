@@ -1,7 +1,7 @@
 # tx-factory
 
 The shared parts of the Project TX software factory: the checks, shared
-config, reusable GitHub workflows, skills and the `create-tx-factory` CLI
+config, reusable GitHub workflows, skills and the `@tx-factory/create` CLI
 that starts a new project from them.
 
 Work in progress. [project-tx-ind](https://github.com/topeomot2/project-tx-ind)
@@ -14,7 +14,7 @@ is the first project built on it.
 | `packages/checks`         | `@tx-factory/checks`   | The factory's rules as scripts: locks, red proof, spec IDs, spec lint, owner review, merge decision, hooks, digest |
 | `packages/config`         | `@tx-factory/config`   | Shared tsconfig, ESLint, Prettier, Vitest and Stryker settings                                                     |
 | `packages/services`       | `@tx-factory/services` | Starts a project's compose services for integration tests                                                          |
-| `packages/create`         | `create-tx-factory`    | The CLI that starts a new project: `npm create tx-factory@next`                                                    |
+| `packages/create`         | `@tx-factory/create`   | The CLI that starts a new project: `npm create @tx-factory@next`                                                   |
 | `template/`               |                        | What the CLI copies into a new project (see `template/TEMPLATE.md`)                                                |
 | `specs/modules/checks.md` |                        | The spec the checks are tested against                                                                             |
 
@@ -40,7 +40,9 @@ a tag such as `v0.1.0`. The Release workflow checks that the tag matches,
 runs the checks and publishes all packages. A prerelease version and tag
 such as `v0.1.0-next.0` publishes under npm's `next` tag, so it is only
 installed when asked for by version or `@next`. It needs an `NPM_TOKEN` repo
-secret that can publish to the `@tx-factory` npm scope.
+secret that can publish to the `@tx-factory` npm scope. Every package must
+stay inside that scope, because a scope-limited token cannot create an
+unscoped package (that is why the CLI is `@tx-factory/create`).
 
 ## Workflows
 

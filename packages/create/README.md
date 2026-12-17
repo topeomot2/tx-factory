@@ -1,9 +1,9 @@
-# create-tx-factory
+# @tx-factory/create
 
 Starts a new tx-factory project:
 
 ```sh
-npm create tx-factory@next
+npm create @tx-factory@next
 ```
 
 It asks for a project name, where on GitHub, visibility and an optional
