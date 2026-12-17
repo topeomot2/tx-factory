@@ -25,7 +25,21 @@ export interface Line {
  */
 export function scanCode(text: string): { lines: Line[]; open: boolean } {
   let fence: string | undefined;
+  // Inside an HTML comment (outside code), a ``` line is not a fence: the
+  // templates' instructions mention code blocks in comments.
+  let comment = false;
   const lines = text.split(/\r?\n/).map((line): Line => {
+    if (fence === undefined) {
+      if (comment) {
+        comment = !line.includes("-->");
+        return { line, code: false };
+      }
+      const opened = line.lastIndexOf("<!--");
+      if (opened !== -1 && !line.slice(opened).includes("-->")) {
+        comment = true;
+        return { line, code: false };
+      }
+    }
     const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
     if (fence === undefined) {
       fence = marker;
