@@ -215,26 +215,33 @@ export function rulesetsEnforced(isPrivate: boolean, plan: string): boolean {
 }
 
 /**
- * The oldest Node the factory runs on: 22.18 is the first Node 22 that runs
- * TypeScript files without a flag, and fs.globSync is stable from 22.17.
- * CI checks this version as well as the current one.
+ * The Node versions the factory runs on, as an engines range. The floors
+ * come from its dependencies: Testcontainers needs 22.22, Babel (through
+ * Stryker) needs 24.11 on Node 24, and Vitest skips odd majors before 26.
+ * The code itself needs 22.18 (TypeScript without a flag).
  */
-export const MIN_NODE = "22.18.0";
+export const NODE_RANGE = "^22.22.0 || ^24.11.0 || >=26.0.0";
+
+/** The lowest supported version of each supported major (26 and up: any). */
+const NODE_FLOORS: Record<number, [number, number]> = {
+  22: [22, 0],
+  24: [11, 0],
+};
 
 /** Why this Node version can't run the factory, or undefined if it can. */
 export function nodeProblem(version: string): string | undefined {
-  const have = version.replace(/^v/, "").split(".").map(Number);
-  const need = MIN_NODE.split(".").map(Number);
-  for (let i = 0; i < 3; i += 1) {
-    const a = have[i] ?? 0;
-    const b = need[i] ?? 0;
-    if (a !== b) {
-      return a > b
-        ? undefined
-        : `Node ${MIN_NODE} or newer is needed (this is ${version}).`;
-    }
-  }
-  return undefined;
+  const [major = 0, minor = 0, patch = 0] = version
+    .replace(/^v/, "")
+    .split(".")
+    .map(Number);
+  const floor = NODE_FLOORS[major];
+  const ok =
+    major >= 26 ||
+    (floor !== undefined &&
+      (minor > floor[0] || (minor === floor[0] && patch >= floor[1])));
+  return ok
+    ? undefined
+    : `Node 22.22+, 24.11+ or 26+ is needed (this is ${version}).`;
 }
 
 /** An npm-safe project name: lowercase letters, digits and dashes. */

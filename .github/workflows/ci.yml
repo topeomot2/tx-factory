@@ -32,15 +32,15 @@ jobs:
       - run: pnpm build
       - run: pnpm format:check
 
-  # The published packages and new projects support Node 22.18 and newer.
-  # Check the oldest supported version and the active LTS too.
+  # The published packages and new projects support Node 22.22+, 24.11+ and 26+.
+  # Check the oldest supported 22 and 24 too.
   node-compat:
     name: Node ${{ matrix.node }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        node: ["22.18.0", "24"]
+        node: ["22.22.0", "24.11.0"]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

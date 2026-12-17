@@ -147,13 +147,17 @@ describe("projectNameProblem", () => {
 
 describe("nodeProblem", () => {
   it("accepts the minimum and anything newer", () => {
-    expect(nodeProblem("22.18.0")).toBeUndefined();
-    expect(nodeProblem("24.24.0")).toBeUndefined();
+    expect(nodeProblem("22.22.0")).toBeUndefined();
+    expect(nodeProblem("24.11.0")).toBeUndefined();
     expect(nodeProblem("v26.15.0")).toBeUndefined();
+    expect(nodeProblem("27.1.0")).toBeUndefined();
   });
 
   it("rejects anything older", () => {
-    expect(nodeProblem("22.17.1")).toContain("22.18.0");
-    expect(nodeProblem("20.19.0")).toContain("20.19.0");
+    expect(nodeProblem("22.21.1")).toContain("22.21.1");
+    expect(nodeProblem("23.11.0")).toBeDefined();
+    expect(nodeProblem("24.10.0")).toBeDefined();
+    expect(nodeProblem("25.2.0")).toBeDefined();
+    expect(nodeProblem("20.19.0")).toBeDefined();
   });
 });

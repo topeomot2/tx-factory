@@ -56,7 +56,7 @@ the npm packages.
 
 ## Working on it
 
-Node 22.18 or newer (`.nvmrc` pins the version used here) and pnpm
+Node 22.22+, 24.11+ or 26+ (`.nvmrc` pins the version used here) and pnpm
 (through corepack):
 
 ```sh
