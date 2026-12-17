@@ -1,6 +1,6 @@
 {
   "name": "@tx-factory/create",
-  "version": "0.1.0-next.2",
+  "version": "0.1.0-next.3",
   "description": "Start a new tx-factory project: a GitHub repo with the factory's skills, workflows, checks, apps, secrets, labels and rulesets set up, and its first spec issue filed",
   "license": "MIT",
   "repository": {

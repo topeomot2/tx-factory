@@ -17,7 +17,7 @@ import {
 import {
   api,
   gh,
-  has,
+  probe,
   openBrowser,
   scopes,
   setSecret,
@@ -70,8 +70,14 @@ p.intro(`@tx-factory/create ${version}${dryRun ? " (dry run)" : ""}`);
 
 // 1. Preflight
 for (const tool of ["git", "pnpm", "gh"]) {
-  if (!has(tool)) {
+  const found = probe(tool);
+  if (found.state === "missing") {
     stop(`${tool} is not installed. Install it and run this again.`);
+  }
+  if (found.state === "broken") {
+    // It exists, so carry on: a later step shows a clearer error if it
+    // really can't run.
+    p.log.warn(`\`${tool} --version\` failed:\n${found.output}`);
   }
 }
 const [major = 0] = process.versions.node.split(".").map(Number);
@@ -85,8 +91,14 @@ if (!dryRun) {
   } catch {
     stop("gh is not signed in. Run `gh auth login`, then run this again.");
   }
-  const missing = ["repo", "workflow"].filter((s) => !scopes().includes(s));
-  if (missing.length > 0) {
+  const granted = scopes();
+  const missing = ["repo", "workflow"].filter((s) => !granted.includes(s));
+  if (granted.length === 0) {
+    p.log.warn(
+      "Couldn't read gh's scopes (GH_TOKEN, GITHUB_TOKEN or a fine-grained token?). " +
+        "Carrying on; it needs repo and workflow access.",
+    );
+  } else if (missing.length > 0) {
     stop(`gh needs more access. Run: gh auth refresh -s ${missing.join(",")}`);
   }
 }

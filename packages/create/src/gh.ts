@@ -29,7 +29,11 @@ export function tryApi(method: string, path: string, body?: unknown): unknown {
   }
 }
 
-/** The scopes of the `gh` login, from the X-OAuth-Scopes header. */
+/**
+ * The scopes of the `gh` login, from the X-OAuth-Scopes header. Empty when
+ * the token is not a classic OAuth token (a fine-grained or app token), whose
+ * access can't be read this way.
+ */
 export function scopes(): string[] {
   const head = gh(["api", "-i", "-X", "HEAD", "user"]);
   const line = head
@@ -50,8 +54,28 @@ export function setVariable(repo: string, name: string, value: string): void {
   gh(["variable", "set", name, "-R", repo, "--body", value]);
 }
 
-export function has(command: string): boolean {
-  return spawnSync(command, ["--version"], { stdio: "ignore" }).status === 0;
+/**
+ * Looks for a command on PATH. "missing" only when it can't be found at all;
+ * "broken" (with its output) when it is there but `--version` fails, so the
+ * user sees the real reason instead of being told to install it.
+ */
+export function probe(
+  command: string,
+):
+  { state: "ok" } | { state: "missing" } | { state: "broken"; output: string } {
+  const run = spawnSync(command, ["--version"], {
+    encoding: "utf8",
+    shell: process.platform === "win32",
+  });
+  if ((run.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+    return { state: "missing" };
+  }
+  if (run.status === 0) {
+    return { state: "ok" };
+  }
+  const output = `${run.stderr}${run.stdout}`.trim();
+  const fallback = run.error?.message ?? `exit ${String(run.status)}`;
+  return { state: "broken", output: output === "" ? fallback : output };
 }
 
 /** Opens a URL in the user's browser; false if no opener worked. */
