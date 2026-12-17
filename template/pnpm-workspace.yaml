@@ -35,6 +35,9 @@ engineStrict: true
 # 1 day (1440 minutes) ago. Most malicious releases are caught within hours.
 minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true
+# The factory's own packages are exempt, so a new release can be used at once.
+minimumReleaseAgeExclude:
+  - "@tx-factory/*"
 
 # Install scripts are blocked unless listed here. These come with
 # Testcontainers (via ssh2) and are optional native speed-ups: not needed.

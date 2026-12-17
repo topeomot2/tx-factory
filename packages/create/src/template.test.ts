@@ -10,7 +10,7 @@ const values = {
   owner: "ada",
   builderSlug: "ada-shop-builder",
   reviewerSlug: "ada-shop-reviewer",
-  factoryVersion: "0.1.0-next.4",
+  factoryVersion: "0.1.0-next.5",
 };
 
 describe("fill", () => {
@@ -45,7 +45,7 @@ describe("writeTemplate", () => {
       reviewer: "ada-shop-reviewer[bot]",
     });
     const pkg = await readFile(join(dir, "package.json"), "utf8");
-    expect(pkg).toContain('"@tx-factory/checks": "0.1.0-next.4"');
+    expect(pkg).toContain('"@tx-factory/checks": "0.1.0-next.5"');
     for (const file of [
       "package.json",
       "factory.json",
