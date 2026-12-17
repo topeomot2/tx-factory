@@ -1,6 +1,10 @@
 // Every call to GitHub goes through the user's own `gh` login, so the CLI
 // holds no token of its own.
-import { execFileSync, spawnSync } from "node:child_process";
+import {
+  execFileSync,
+  spawnSync,
+  type SpawnSyncReturns,
+} from "node:child_process";
 
 export function gh(args: string[], input?: string): string {
   return execFileSync("gh", args, {
@@ -35,11 +39,16 @@ export function tryApi(method: string, path: string, body?: unknown): unknown {
  * access can't be read this way.
  */
 export function scopes(): string[] {
-  const head = gh(["api", "-i", "-X", "HEAD", "user"]);
-  const line = head
-    .split("\n")
+  return parseScopes(gh(["api", "-i", "user"]));
+}
+
+/** The scopes in a raw HTTP response's X-OAuth-Scopes header. */
+export function parseScopes(response: string): string[] {
+  const line = response
+    .split(/\r?\n/)
     .find((l) => l.toLowerCase().startsWith("x-oauth-scopes:"));
-  return (line?.split(":")[1] ?? "")
+  // Scopes such as "read:org" contain colons, so cut at the first one only.
+  return (line?.slice(line.indexOf(":") + 1) ?? "")
     .split(",")
     .map((s) => s.trim())
     .filter((s) => s !== "");
@@ -54,28 +63,67 @@ export function setVariable(repo: string, name: string, value: string): void {
   gh(["variable", "set", name, "-R", repo, "--body", value]);
 }
 
+export type Probe =
+  | { state: "ok"; shell: boolean }
+  | { state: "missing" }
+  | { state: "broken"; output: string };
+
+function describe(run: SpawnSyncReturns<string>): string {
+  if (run.error !== undefined) {
+    const code = (run.error as NodeJS.ErrnoException).code ?? "";
+    return `${code} ${run.error.message}`.trim();
+  }
+  const output = `${run.stderr}${run.stdout}`.trim();
+  const ended =
+    run.signal === null ? `exit ${String(run.status)}` : `signal ${run.signal}`;
+  return output === "" ? ended : `${output}\n(${ended})`;
+}
+
 /**
- * Looks for a command on PATH. "missing" only when it can't be found at all;
- * "broken" (with its output) when it is there but `--version` fails, so the
- * user sees the real reason instead of being told to install it.
+ * The way to run `command args` through the user's own shell, as typing it
+ * in a terminal would: an interactive login shell, so PATH changes, aliases
+ * and functions from their shell setup apply.
  */
-export function probe(
+export function inUserShell(
   command: string,
-):
-  { state: "ok" } | { state: "missing" } | { state: "broken"; output: string } {
-  const run = spawnSync(command, ["--version"], {
+  args: string[],
+): [file: string, args: string[]] {
+  const line = [command, ...args].join(" ");
+  const shell = process.env["SHELL"];
+  return shell === undefined || shell === ""
+    ? ["/bin/sh", ["-c", line]]
+    : [shell, ["-ilc", line]];
+}
+
+/**
+ * Looks for a command. When starting it directly fails (seen with some
+ * pnpm installs, where it exists only through the user's shell setup), it
+ * tries again through the user's shell; `shell: true` says later calls must
+ * do the same. "missing" when neither finds it, "broken" with the real
+ * error when it is found but fails.
+ */
+export function probe(command: string): Probe {
+  const direct = spawnSync(command, ["--version"], {
     encoding: "utf8",
     shell: process.platform === "win32",
   });
-  if ((run.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+  if (direct.error === undefined && direct.status === 0) {
+    return { state: "ok", shell: false };
+  }
+  if (process.platform !== "win32") {
+    const [file, args] = inUserShell(command, ["--version"]);
+    const viaShell = spawnSync(file, args, {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    if (viaShell.error === undefined && viaShell.status === 0) {
+      return { state: "ok", shell: true };
+    }
+  }
+  if ((direct.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
     return { state: "missing" };
   }
-  if (run.status === 0) {
-    return { state: "ok" };
-  }
-  const output = `${run.stderr}${run.stdout}`.trim();
-  const fallback = run.error?.message ?? `exit ${String(run.status)}`;
-  return { state: "broken", output: output === "" ? fallback : output };
+  return { state: "broken", output: describe(direct) };
 }
 
 /** Opens a URL in the user's browser; false if no opener worked. */

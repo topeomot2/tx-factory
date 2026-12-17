@@ -18,6 +18,7 @@ import {
 import {
   api,
   gh,
+  inUserShell,
   probe,
   openBrowser,
   scopes,
@@ -28,6 +29,7 @@ import {
 import { mitLicense, readme, writeTemplate } from "./template.ts";
 
 const dryRun = process.argv.includes("--dry-run");
+const skipScopeCheck = process.argv.includes("--skip-scope-check");
 // --factory-version pins other @tx-factory/* versions, e.g. to test this
 // CLI against packages already on npm.
 const pinAt = process.argv.indexOf("--factory-version");
@@ -37,9 +39,15 @@ const version = (
   ) as { version: string }
 ).version;
 
+/** Tools that only start through the shell on this machine (see probe). */
+const viaShell = new Set<string>();
+
 function run(command: string, args: string[], cwd: string, env = {}): void {
   try {
-    execFileSync(command, args, {
+    const [file, argv] = viaShell.has(command)
+      ? inUserShell(command, args)
+      : [command, args];
+    execFileSync(file, argv, {
       cwd,
       stdio: "inherit",
       env: { ...process.env, ...env },
@@ -80,6 +88,9 @@ for (const tool of ["git", "pnpm", "gh"]) {
     // really can't run.
     p.log.warn(`\`${tool} --version\` failed:\n${found.output}`);
   }
+  if (found.state === "ok" && found.shell) {
+    viaShell.add(tool);
+  }
 }
 const nodeIssue = nodeProblem(process.versions.node);
 if (nodeIssue !== undefined) {
@@ -99,8 +110,12 @@ if (!dryRun) {
       "Couldn't read gh's scopes (GH_TOKEN, GITHUB_TOKEN or a fine-grained token?). " +
         "Carrying on; it needs repo and workflow access.",
     );
-  } else if (missing.length > 0) {
-    stop(`gh needs more access. Run: gh auth refresh -s ${missing.join(",")}`);
+  } else if (missing.length > 0 && !skipScopeCheck) {
+    stop(
+      `gh is signed in as ${login} with scopes: ${granted.join(", ")}.\n` +
+        `It also needs: ${missing.join(", ")}. Run: gh auth refresh -h github.com -s ${missing.join(",")}\n` +
+        "(If `gh auth status` already lists them, rerun with --skip-scope-check.)",
+    );
   }
 }
 

@@ -26,4 +26,5 @@ first feature, then:
 
 It uses your `gh` login (scopes `repo` and `workflow`) and needs Node 22.22+, 24.11+ or 26+,
 pnpm and git. `--dry-run` stops after step 1 and touches nothing on
-GitHub.
+GitHub. `--skip-scope-check` skips the check that gh has the `repo` and `workflow`
+scopes, for tokens whose scopes it cannot read.
