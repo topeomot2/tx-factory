@@ -2,6 +2,8 @@ name: Release
 
 # Publishes every @tx-factory package to npm when a version tag is pushed,
 # e.g. v0.1.0. The tag must match the version in each package.json.
+# A prerelease tag (v0.1.0-next.0) publishes under npm's "next" dist-tag,
+# so only those who ask for it get it; a plain version becomes "latest".
 # Needs the NPM_TOKEN secret: an npm automation token that can publish
 # to the @tx-factory scope. Packages are published with provenance.
 on:
@@ -40,6 +42,11 @@ jobs:
           done
       - run: pnpm check
       - run: pnpm build
-      - run: pnpm -r publish --access public --no-git-checks --provenance
+      - name: Publish
+        run: |
+          set -euo pipefail
+          case "$TAG" in *-*) dist=next ;; *) dist=latest ;; esac
+          pnpm -r publish --access public --no-git-checks --provenance --tag "$dist"
         env:
+          TAG: ${{ github.ref_name }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

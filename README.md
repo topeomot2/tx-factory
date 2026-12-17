@@ -35,7 +35,9 @@ above it.
 
 Set the same version in every `packages/*/package.json`, merge, then push
 a tag such as `v0.1.0`. The Release workflow checks that the tag matches,
-runs the checks and publishes all packages. It needs an `NPM_TOKEN` repo
+runs the checks and publishes all packages. A prerelease version and tag
+such as `v0.1.0-next.0` publishes under npm's `next` tag, so it is only
+installed when asked for by version or `@next`. It needs an `NPM_TOKEN` repo
 secret that can publish to the `@tx-factory` npm scope.
 
 ## Workflows
@@ -45,7 +47,7 @@ digest, owner-review recheck, smoke test) are reusable workflows in
 `.github/workflows/`. A project calls them from short files in its own
 `.github/workflows/`; `template/.github/workflows/` holds those callers and
 the three check workflows that stay local (its README says why). The
-callers pin the release tag, e.g. `@v0.1.0`, the same tag that publishes
+callers pin the release tag, e.g. `@v0.1.0-next.0`, the same tag that publishes
 the npm packages.
 
 Still to come: the rest of the project template (skills, `AGENTS.md`,
