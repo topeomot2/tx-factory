@@ -13,7 +13,7 @@ The CLI replaces these in every file it copies:
 | `{{owner}}`          | the GitHub login of the owner (the first approver) |
 | `{{builderSlug}}`    | the builder GitHub App's slug                      |
 | `{{reviewerSlug}}`   | the reviewer GitHub App's slug                     |
-| `{{factoryVersion}}` | the `@tx-factory/*` version, e.g. `0.1.0-next.4`   |
+| `{{factoryVersion}}` | the `@tx-factory/*` version, e.g. `0.1.0-next.5`   |
 
 `gitignore` is copied as `.gitignore` (npm drops files named `.gitignore`
 from published packages).

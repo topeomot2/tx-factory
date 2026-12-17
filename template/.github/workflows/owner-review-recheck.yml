@@ -13,5 +13,5 @@ jobs:
     permissions:
       actions: write
       contents: read
-    uses: topeomot2/tx-factory/.github/workflows/owner-review-recheck.yml@v0.1.0-next.4
+    uses: topeomot2/tx-factory/.github/workflows/owner-review-recheck.yml@v0.1.0-next.5
     secrets: inherit

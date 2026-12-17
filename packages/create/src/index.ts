@@ -203,6 +203,8 @@ writeFileSync(
 );
 s.stop("Project written");
 
+// git first: "prepare" installs the lefthook hooks, which needs a repo.
+run("git", ["init", "-q", "-b", "main"], dir);
 s.start("Installing and checking (pnpm install, pnpm check)");
 run("pnpm", ["install"], dir);
 run("pnpm", ["check"], dir);
@@ -275,7 +277,6 @@ const factory = readFileSync(manifestPath, "utf8")
 writeFileSync(manifestPath, factory);
 
 s.start("Committing and pushing main");
-run("git", ["init", "-q", "-b", "main"], dir);
 run("git", ["add", "-A"], dir);
 // The one commit made without hooks: it adds locked files to main.
 run("git", ["commit", "-q", "-m", "Start the project from tx-factory"], dir, {
