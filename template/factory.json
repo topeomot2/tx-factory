@@ -1,0 +1,146 @@
+{
+  "approvers": ["{{owner}}"],
+  "agents": {
+    "builder": "{{builderSlug}}[bot]",
+    "reviewer": "{{reviewerSlug}}[bot]"
+  },
+  "apps": [],
+  "services": [],
+  "locked": {
+    "hard": [
+      "specs/product/**",
+      "packages/contracts/**",
+      "tests/e2e/*",
+      "tests/e2e/scripts/**",
+      "AGENTS.md",
+      "docs/**",
+      ".agents/**",
+      ".github/**",
+      "factory.json",
+      "LICENSE",
+      "package.json",
+      "pnpm-workspace.yaml",
+      "turbo.json",
+      "lefthook.yml",
+      ".claude/**",
+      "**/tsconfig.json",
+      "**/eslint.config.js",
+      "**/vitest*.config.ts",
+      "**/stryker.config.js",
+      "**/playwright.config.ts"
+    ],
+    "light": ["specs/modules/**"]
+  },
+  "fill": [
+    "**/src/testing/**",
+    "**/*.test.ts",
+    "**/*.test.js",
+    "tests/e2e/src/**"
+  ],
+  "ownerReview": {
+    "rules": [
+      {
+        "name": "database",
+        "paths": ["apps/*/migrations/**", "**/*.sql"],
+        "patterns": [
+          "\\b(create|alter|drop)\\s+(table|index|schema|type|extension)\\b",
+          "\\badd\\s+column\\b"
+        ]
+      },
+      {
+        "name": "auth",
+        "paths": [],
+        "patterns": [
+          "\\b(bcrypt|scrypt|argon2|jwt|httpOnly|sameSite)\\b",
+          "set-cookie"
+        ]
+      },
+      {
+        "name": "secrets",
+        "paths": ["**/.env", "**/.env.*", "**/*.pem", "**/*.key"],
+        "patterns": [
+          "-----BEGIN [A-Z ]*PRIVATE KEY-----",
+          "\\bsk-[A-Za-z0-9_-]{20,}",
+          "\\bgh[pousr]_[A-Za-z0-9]{30,}",
+          "\\bAKIA[0-9A-Z]{16}\\b",
+          "\\bxox[abprs]-[A-Za-z0-9-]{10,}"
+        ]
+      },
+      {
+        "name": "dependencies",
+        "paths": [
+          "**/package.json",
+          "pnpm-lock.yaml",
+          "pnpm-workspace.yaml",
+          ".nvmrc"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "infra",
+        "paths": [
+          ".github/**",
+          ".claude/**",
+          "compose.yaml",
+          "**/Dockerfile",
+          "factory.json",
+          "lefthook.yml",
+          "turbo.json"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "rules",
+        "paths": [
+          "AGENTS.md",
+          "docs/**",
+          ".agents/**",
+          "LICENSE",
+          "**/tsconfig.json",
+          "**/eslint.config.js",
+          "**/vitest*.config.ts",
+          "**/stryker.config.js",
+          "**/playwright.config.ts"
+        ],
+        "patterns": []
+      },
+      {
+        "name": "data",
+        "paths": ["**/seeds/**", "**/backfills/**"],
+        "patterns": [
+          "\\bdelete\\s+from\\b",
+          "\\btruncate\\s+table\\b",
+          "\\bdrop\\s+(table|column|schema)\\b"
+        ]
+      }
+    ],
+    "size": {
+      "files": 40,
+      "lines": 1500
+    }
+  },
+  "merge": {
+    "checks": [
+      "Check",
+      "Locks",
+      "Integration tests",
+      "E2E tests",
+      "Agent review",
+      "Owner review",
+      "Stryker (changed files)"
+    ]
+  },
+  "mutation": {
+    "floor": 70
+  },
+  "review": {
+    "maxReworks": 3,
+    "minBlockerConfidence": 0.8
+  },
+  "hooks": {
+    "doneTries": 3
+  },
+  "digest": {
+    "days": 7
+  }
+}

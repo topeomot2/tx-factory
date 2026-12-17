@@ -1,0 +1,28 @@
+# Git hooks for every agent and every human, whatever tool they use.
+# `pnpm install` installs them ("prepare"). They run the same rules as the
+# Claude Code hooks in .claude/settings.json and the pnpm hooks:* scripts;
+# CI checks everything again. Never skip them (--no-verify, LEFTHOOK=0).
+
+pre-commit:
+  piped: true
+  commands:
+    1_format:
+      glob: "*"
+      run: pnpm exec prettier --write --ignore-unknown {staged_files}
+      stage_fixed: true
+    2_rules:
+      run: pnpm --silent hooks:check-commit
+
+commit-msg:
+  commands:
+    rules:
+      run: pnpm --silent hooks:check-msg {1}
+
+pre-push:
+  piped: true
+  commands:
+    1_not_main:
+      use_stdin: true
+      run: pnpm --silent hooks:check-push
+    2_done:
+      run: pnpm --silent hooks:done

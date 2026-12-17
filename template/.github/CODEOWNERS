@@ -1,0 +1,29 @@
+# The owner reviews changes to the factory's own rules before they merge.
+# From phase 4 the Owner review check enforces that (its `infra` and
+# `rules` rules in factory.json cover these paths); this file asks GitHub
+# to request the owner's review on them.
+#
+# Specs and contracts are approved on their spec issue (the `approved`
+# label), and tests are guarded by the locks, the red proof and review, so
+# they are not listed here. Agents open PRs as the builder app, which is
+# why the owner can review them (factory.json "agents").
+
+# The rules
+/AGENTS.md             @{{owner}}
+/docs/                 @{{owner}}
+/.agents/              @{{owner}}
+/LICENSE               @{{owner}}
+
+# The checks that enforce them, and their settings
+/.github/              @{{owner}}
+/.claude/              @{{owner}}
+/factory.json          @{{owner}}
+/lefthook.yml          @{{owner}}
+/package.json          @{{owner}}
+/pnpm-workspace.yaml   @{{owner}}
+/turbo.json            @{{owner}}
+tsconfig.json          @{{owner}}
+eslint.config.js       @{{owner}}
+vitest*.config.ts      @{{owner}}
+stryker.config.js      @{{owner}}
+playwright.config.ts   @{{owner}}

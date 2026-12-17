@@ -1,2 +1,6 @@
 pnpm-lock.yaml
 
+
+# Third-party text in the template, kept byte-for-byte as published.
+template/.agents/skills/codebase-design/
+template/LICENSES/*.txt
