@@ -24,6 +24,6 @@ first feature, then:
 8. files the first spec issue, runs the factory smoke test, and sets
    `FACTORY_ENABLED=true` once it passes.
 
-It uses your `gh` login (scopes `repo` and `workflow`) and needs Node 26,
+It uses your `gh` login (scopes `repo` and `workflow`) and needs Node 22.18 or newer,
 pnpm and git. `--dry-run` stops after step 1 and touches nothing on
 GitHub.

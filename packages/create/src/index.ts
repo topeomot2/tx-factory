@@ -10,6 +10,7 @@ import { createApp, installedOn } from "./apps.ts";
 import {
   LABELS,
   appName,
+  nodeProblem,
   projectNameProblem,
   rulesets,
   rulesetsEnforced,
@@ -80,9 +81,9 @@ for (const tool of ["git", "pnpm", "gh"]) {
     p.log.warn(`\`${tool} --version\` failed:\n${found.output}`);
   }
 }
-const [major = 0] = process.versions.node.split(".").map(Number);
-if (major !== 26) {
-  stop(`Node 26 is needed (this is ${process.versions.node}).`);
+const nodeIssue = nodeProblem(process.versions.node);
+if (nodeIssue !== undefined) {
+  stop(nodeIssue);
 }
 let login = "you";
 if (!dryRun) {
@@ -178,6 +179,8 @@ await writeTemplate(dir, {
   reviewerSlug: reviewerName,
   factoryVersion: pinAt === -1 ? version : (process.argv[pinAt + 1] ?? version),
 });
+// The project (and its CI) uses the Node that created it.
+writeFileSync(resolve(dir, ".nvmrc"), `${process.versions.node}\n`);
 writeFileSync(resolve(dir, "README.md"), readme(name, repo));
 writeFileSync(
   resolve(dir, "LICENSE"),

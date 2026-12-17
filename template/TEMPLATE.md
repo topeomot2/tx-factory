@@ -21,7 +21,7 @@ from published packages).
 ## Generated, not copied
 
 The CLI writes these from the answers to its questions: `README.md`,
-`LICENSE`, `compose.yaml`, the apps and their `factory.json` entries
+`LICENSE`, `.nvmrc` (the Node version that ran the CLI), `compose.yaml`, the apps and their `factory.json` entries
 (`apps`, `services`, the `merge.checks` that exist), and the starter
 contracts in `packages/contracts`.
 

@@ -214,6 +214,29 @@ export function rulesetsEnforced(isPrivate: boolean, plan: string): boolean {
   return !isPrivate || plan !== "free";
 }
 
+/**
+ * The oldest Node the factory runs on: 22.18 is the first Node 22 that runs
+ * TypeScript files without a flag, and fs.globSync is stable from 22.17.
+ * CI checks this version as well as the current one.
+ */
+export const MIN_NODE = "22.18.0";
+
+/** Why this Node version can't run the factory, or undefined if it can. */
+export function nodeProblem(version: string): string | undefined {
+  const have = version.replace(/^v/, "").split(".").map(Number);
+  const need = MIN_NODE.split(".").map(Number);
+  for (let i = 0; i < 3; i += 1) {
+    const a = have[i] ?? 0;
+    const b = need[i] ?? 0;
+    if (a !== b) {
+      return a > b
+        ? undefined
+        : `Node ${MIN_NODE} or newer is needed (this is ${version}).`;
+    }
+  }
+  return undefined;
+}
+
 /** An npm-safe project name: lowercase letters, digits and dashes. */
 export function projectNameProblem(name: string): string | undefined {
   if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(name)) {
