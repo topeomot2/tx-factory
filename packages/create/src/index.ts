@@ -59,9 +59,26 @@ function run(command: string, args: string[], cwd: string, env = {}): void {
   }
 }
 
+/** What this run made on GitHub and on disk, for the clean-up note. */
+const made: string[] = [];
+
 function stop(message: string): never {
-  p.cancel(message);
+  p.cancel(
+    made.length === 0
+      ? message
+      : `${message}\n\nThis run already made these. Delete them before running it again:\n` +
+          made.map((m) => `  - ${m}`).join("\n"),
+  );
   process.exit(1);
+}
+
+// Anything unexpected still ends with the clean-up note, not a stack trace.
+for (const event of ["uncaughtException", "unhandledRejection"] as const) {
+  process.on(event, (error: unknown) => {
+    stop(
+      `Something went wrong: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  });
 }
 
 function answer<T>(value: T): Exclude<T, symbol> {
@@ -214,6 +231,7 @@ writeFileSync(
   mitLicense(owner, new Date().getFullYear()),
 );
 s.stop("Project written");
+made.push(`the folder ${dir}`);
 
 // git first: "prepare" installs the lefthook hooks, which needs a repo.
 run("git", ["init", "-q", "-b", "main"], dir);
@@ -236,11 +254,17 @@ api("POST", isOrg ? `/orgs/${owner}/repos` : "/user/repos", {
   allow_auto_merge: false,
 });
 s.stop(`Created ${repoUrl}`);
+made.push(
+  `the repo: ${repoUrl}/settings (Danger Zone, Delete this repository)`,
+);
 
 // 5 and 6. Apps, from manifests, then installed on the repo
-const apps: Record<"builder" | "reviewer", { id: number; slug: string }> = {
-  builder: { id: 0, slug: "" },
-  reviewer: { id: 0, slug: "" },
+const apps: Record<
+  "builder" | "reviewer",
+  { id: number; slug: string; pem: string }
+> = {
+  builder: { id: 0, slug: "", pem: "" },
+  reviewer: { id: 0, slug: "", pem: "" },
 };
 for (const role of ["builder", "reviewer"] as const) {
   p.note(
@@ -264,7 +288,14 @@ for (const role of ["builder", "reviewer"] as const) {
   const ROLE = role.toUpperCase();
   setSecret(repo, `FACTORY_${ROLE}_APP_ID`, String(app.id));
   setSecret(repo, `FACTORY_${ROLE}_PRIVATE_KEY`, app.pem);
-  apps[role] = { id: app.id, slug: app.slug };
+  apps[role] = { id: app.id, slug: app.slug, pem: app.pem };
+  made.push(
+    `the ${role} app: ${
+      isOrg
+        ? `https://github.com/organizations/${owner}/settings/apps/${app.slug}/advanced`
+        : `https://github.com/settings/apps/${app.slug}/advanced`
+    } (Delete GitHub App)`,
+  );
   p.log.success(`${app.slug} created; its ID and key are stored as secrets`);
 }
 
@@ -275,7 +306,17 @@ for (const role of ["builder", "reviewer"] as const) {
     `${openBrowser(url) ? "Opened" : "Open"} ${url}\nChoose ${repo} (or all repositories) and click Install.`,
   );
   s.start(`Waiting for ${slug} to be installed on ${repo}`);
-  while (!installedOn(slug, repo)) {
+  for (;;) {
+    let installed = false;
+    try {
+      installed = await installedOn(apps[role], repo);
+    } catch (error) {
+      // A network blip or a GitHub error: say so and keep waiting.
+      s.message(`Still waiting for ${slug} (${String(error).slice(0, 120)})`);
+    }
+    if (installed) {
+      break;
+    }
     await wait(5000);
   }
   s.stop(`${slug} installed`);
@@ -314,6 +355,8 @@ run(
   { LEFTHOOK: "0" },
 );
 s.stop("main pushed");
+// From here on the project is usable; a failed step can be redone by hand.
+made.length = 0;
 
 // 7. Engine keys and settings
 p.note(
