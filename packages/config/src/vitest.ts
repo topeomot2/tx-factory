@@ -2,7 +2,11 @@ import { fileURLToPath } from "node:url";
 import { configDefaults, type ViteUserConfig } from "vitest/config";
 
 /** Runs before every test file: shared fast-check settings. */
-const setupFiles = [fileURLToPath(new URL("vitest-setup.ts", import.meta.url))];
+// Built to .js when published; run as .ts inside this repo.
+const setupFile = import.meta.url.endsWith(".ts")
+  ? "vitest-setup.ts"
+  : "vitest-setup.js";
+const setupFiles = [fileURLToPath(new URL(setupFile, import.meta.url))];
 
 /**
  * Shared Vitest settings. A package merges this into its own config:

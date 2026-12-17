@@ -1,0 +1,1 @@
+{ "extends": "@tx-factory/config/tsconfig/build.json" }

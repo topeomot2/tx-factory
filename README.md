@@ -16,6 +16,28 @@ is the first project built on it.
 | `packages/services`       | `@tx-factory/services` | Starts a project's compose services for integration tests                                                          |
 | `specs/modules/checks.md` |                        | The spec the checks are tested against                                                                             |
 
+## Using the packages
+
+Each package is published to npm as JavaScript (`pnpm build` writes it to
+`dist/`); inside this repo the TypeScript source runs directly. The checks
+run through one command, from a project's root:
+
+```sh
+pnpm add -D @tx-factory/checks @tx-factory/config
+pnpm exec tx-checks locks
+pnpm exec tx-checks hooks/check-msg .git/COMMIT_EDITMSG
+```
+
+`@tx-factory/services` looks for `compose.yaml` in the current folder or
+above it.
+
+## Releasing
+
+Set the same version in every `packages/*/package.json`, merge, then push
+a tag such as `v0.1.0`. The Release workflow checks that the tag matches,
+runs the checks and publishes all packages. It needs an `NPM_TOKEN` repo
+secret that can publish to the `@tx-factory` npm scope.
+
 Still to come: the reusable workflows, the project template (skills,
 `AGENTS.md`, rules docs, spec templates) and the CLI.
 

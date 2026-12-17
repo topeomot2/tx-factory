@@ -19,6 +19,10 @@
     "test:mutation": {
       "dependsOn": ["transit"],
       "cache": false
+    },
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"]
     }
   }
 }

@@ -1,13 +1,13 @@
 {
   "name": "@tx-factory/checks",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:mutation": "stryker run"
+    "test:mutation": "stryker run",
+    "build": "tsc -p tsconfig.build.json"
   },
   "devDependencies": {
     "@tx-factory/config": "workspace:*",
@@ -17,5 +17,23 @@
     "eslint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "description": "The tx-factory rules as scripts: locks, red proof, spec IDs, spec lint, owner review, merge decision, git and agent hooks",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/topeomot2/tx-factory.git"
+  },
+  "bin": {
+    "tx-checks": "./src/cli/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "bin": {
+      "tx-checks": "./dist/cli/index.js"
+    }
   }
 }
