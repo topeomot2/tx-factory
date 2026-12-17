@@ -3,7 +3,7 @@
 // repo with the whole factory set up and files its first spec issue.
 // Run with --dry-run to only write the project folder and check it.
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as p from "@clack/prompts";
 import { createApp, installedOn } from "./apps.ts";
@@ -127,6 +127,9 @@ const name = answer(
     validate: (v) => projectNameProblem(v ?? ""),
   }),
 );
+if (existsSync(resolve(name))) {
+  stop(`./${name} already exists here. Pick another name or remove it first.`);
+}
 const orgs = dryRun
   ? []
   : (api("GET", "/user/orgs") as { login: string }[]).map((o) => o.login);
@@ -141,6 +144,9 @@ const owner =
         }),
       );
 const isOrg = owner !== login;
+if (!dryRun && tryApi("GET", `/repos/${owner}/${name}`) !== undefined) {
+  stop(`github.com/${owner}/${name} already exists. Pick another name.`);
+}
 const visibility = answer(
   await p.select({
     message: "Visibility",
@@ -167,7 +173,13 @@ if (!enforced) {
       "factory still works; only main's protection is missing.",
     "Heads up",
   );
-  answer(await p.confirm({ message: "Continue with a private repo anyway?" }));
+  if (
+    !answer(
+      await p.confirm({ message: "Continue with a private repo anyway?" }),
+    )
+  ) {
+    stop("Stopped. Run it again and choose Public, or upgrade the plan first.");
+  }
 }
 const idea = answer(
   await p.text({
@@ -278,12 +290,29 @@ writeFileSync(manifestPath, factory);
 
 s.start("Committing and pushing main");
 run("git", ["add", "-A"], dir);
-// The one commit made without hooks: it adds locked files to main.
+// The one commit and push made without hooks: the hooks forbid adding
+// locked files to main and pushing to main, which only this seed may do.
 run("git", ["commit", "-q", "-m", "Start the project from tx-factory"], dir, {
   LEFTHOOK: "0",
 });
 run("git", ["remote", "add", "origin", `${repoUrl}.git`], dir);
-run("git", ["push", "-q", "-u", "origin", "main"], dir);
+// Push with gh's login, whatever git's own credential setup is.
+run(
+  "git",
+  [
+    "-c",
+    "credential.https://github.com.helper=",
+    "-c",
+    "credential.https://github.com.helper=!gh auth git-credential",
+    "push",
+    "-q",
+    "-u",
+    "origin",
+    "main",
+  ],
+  dir,
+  { LEFTHOOK: "0" },
+);
 s.stop("main pushed");
 
 // 7. Engine keys and settings
@@ -334,15 +363,30 @@ const issue = api("POST", `/repos/${repo}/issues`, {
 }) as { number: number; html_url: string };
 
 s.start("Smoke test: both apps sign in from Actions");
-gh([
-  "workflow",
-  "run",
-  "factory-smoke.yml",
-  "-R",
-  repo,
-  "-f",
-  `issue=${String(issue.number)}`,
-]);
+// GitHub can take a moment to pick up the workflows of a new repo.
+for (let attempt = 1; ; attempt++) {
+  try {
+    gh([
+      "workflow",
+      "run",
+      "factory-smoke.yml",
+      "-R",
+      repo,
+      "-f",
+      `issue=${String(issue.number)}`,
+    ]);
+    break;
+  } catch (error) {
+    if (attempt === 12) {
+      s.stop("Could not start the smoke test");
+      stop(
+        `\`gh workflow run factory-smoke.yml\` kept failing: ${String(error)}\n` +
+          `Run it from ${repoUrl}/actions, then set FACTORY_ENABLED to true.`,
+      );
+    }
+    await wait(5000);
+  }
+}
 await wait(10000);
 let conclusion = "";
 for (let i = 0; i < 60 && conclusion === ""; i++) {
