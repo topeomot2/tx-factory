@@ -1,7 +1,7 @@
 // Creates a GitHub App from a manifest: serves a page on 127.0.0.1 that
 // posts the manifest to GitHub, waits for GitHub to send the browser back
 // with a one-time code, and swaps the code for the app's ID and key.
-import { randomBytes } from "node:crypto";
+import { createSign, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
@@ -84,23 +84,47 @@ export async function createApp(options: {
   return { id: app.id, slug: app.slug, pem: app.pem };
 }
 
-interface Installation {
-  id: number;
-  app_slug: string;
+/** A short-lived JWT that signs in as the app itself (RS256, 9 minutes). */
+export function appJwt(appId: number, pem: string, now = Date.now()): string {
+  const seconds = Math.floor(now / 1000);
+  const encode = (part: unknown): string =>
+    Buffer.from(JSON.stringify(part)).toString("base64url");
+  const unsigned = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({
+    // A minute back, in case this machine's clock runs ahead of GitHub's.
+    iat: seconds - 60,
+    exp: seconds + 540,
+    iss: String(appId),
+  })}`;
+  const signature = createSign("RSA-SHA256").update(unsigned).sign(pem);
+  return `${unsigned}.${signature.toString("base64url")}`;
 }
 
-/** True once the app is installed with access to the repo. */
-export function installedOn(slug: string, repo: string): boolean {
-  const all = api("GET", "/user/installations?per_page=100") as {
-    installations: Installation[];
-  };
-  const mine = all.installations.find((i) => i.app_slug === slug);
-  if (mine === undefined) {
+/**
+ * True once the app is installed with access to the repo. Asks as the app
+ * itself (GET /repos/{repo}/installation), because a gh login token is not
+ * allowed to list app installations. GITHUB_API_URL points it elsewhere
+ * (GitHub Enterprise, or a test server).
+ */
+export async function installedOn(
+  app: { id: number; pem: string },
+  repo: string,
+): Promise<boolean> {
+  const base = process.env["GITHUB_API_URL"] ?? "https://api.github.com";
+  const response = await fetch(`${base}/repos/${repo}/installation`, {
+    headers: {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${appJwt(app.id, app.pem)}`,
+      "user-agent": "tx-factory-create",
+      "x-github-api-version": "2022-11-28",
+    },
+  });
+  if (response.status === 404) {
     return false;
   }
-  const repos = api(
-    "GET",
-    `/user/installations/${String(mine.id)}/repositories?per_page=100`,
-  ) as { repositories: { full_name: string }[] };
-  return repos.repositories.some((r) => r.full_name === repo);
+  if (!response.ok) {
+    throw new Error(
+      `GitHub answered ${String(response.status)} when checking the install: ${await response.text()}`,
+    );
+  }
+  return true;
 }

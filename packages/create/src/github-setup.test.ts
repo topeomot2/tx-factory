@@ -114,6 +114,8 @@ describe("rulesetsEnforced", () => {
     expect(rulesetsEnforced(false, "free")).toBe(true);
     expect(rulesetsEnforced(true, "pro")).toBe(true);
     expect(rulesetsEnforced(true, "free")).toBe(false);
+    expect(rulesetsEnforced(true, undefined)).toBeUndefined();
+    expect(rulesetsEnforced(false, undefined)).toBe(true);
   });
 });
 

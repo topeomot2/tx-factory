@@ -59,9 +59,26 @@ function run(command: string, args: string[], cwd: string, env = {}): void {
   }
 }
 
+/** What this run made on GitHub and on disk, for the clean-up note. */
+const made: string[] = [];
+
 function stop(message: string): never {
-  p.cancel(message);
+  p.cancel(
+    made.length === 0
+      ? message
+      : `${message}\n\nThis run already made these. Delete them before running it again:\n` +
+          made.map((m) => `  - ${m}`).join("\n"),
+  );
   process.exit(1);
+}
+
+// Anything unexpected still ends with the clean-up note, not a stack trace.
+for (const event of ["uncaughtException", "unhandledRejection"] as const) {
+  process.on(event, (error: unknown) => {
+    stop(
+      `Something went wrong: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  });
 }
 
 function answer<T>(value: T): Exclude<T, symbol> {
@@ -158,15 +175,24 @@ const visibility = answer(
   }),
 );
 const isPrivate = visibility === "private";
+// GitHub only shows the plan to a token with the `user` scope (or an org
+// owner), so it is often unknown.
 const plan = dryRun
-  ? "free"
-  : ((
-      (isOrg ? api("GET", `/orgs/${owner}`) : api("GET", "/user")) as {
-        plan?: { name?: string };
-      }
-    ).plan?.name ?? "free");
+  ? undefined
+  : (
+      tryApi("GET", isOrg ? `/orgs/${owner}` : "/user") as
+        { plan?: { name?: string } } | undefined
+    )?.plan?.name;
 const enforced = rulesetsEnforced(isPrivate, plan);
-if (!enforced) {
+if (enforced === undefined) {
+  p.note(
+    "GitHub doesn't show your plan to this login. On GitHub Free, rulesets\n" +
+      "are not enforced on private repos, so required checks won't block\n" +
+      "merges. The CLI will try to create them and tell you if GitHub refuses.",
+    "Heads up",
+  );
+}
+if (enforced === false) {
   p.note(
     "Rulesets are not enforced on private repos on GitHub Free, so required\n" +
       "checks will not block merges until you upgrade (Pro or Team). The\n" +
@@ -193,11 +219,70 @@ const repo = `${owner}/${name}`;
 const repoUrl = `https://github.com/${repo}`;
 const dir = resolve(name);
 
+const builderName = appName(owner, name, "builder");
+const reviewerName = appName(owner, name, "reviewer");
+
+// 2b. Readiness: everything the run needs, checked before anything is
+// made, so it can't stop halfway for a reason known up front.
+if (!dryRun) {
+  const problems: string[] = [];
+  // `git var` fails exactly when a commit would, for want of a name or email.
+  for (const ident of ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"]) {
+    try {
+      execFileSync("git", ["var", ident], { stdio: "pipe" });
+    } catch {
+      problems.push(
+        'git has no name or email, so the first commit would fail. Run: git config --global user.name "Your Name" and git config --global user.email "you@example.com"',
+      );
+      break;
+    }
+  }
+  if (isOrg) {
+    const membership = tryApi("GET", `/user/memberships/orgs/${owner}`) as
+      { role?: string; state?: string } | undefined;
+    if (membership?.state !== "active" || membership.role !== "admin") {
+      problems.push(
+        `You are not an owner of ${owner}. Creating its repo and GitHub Apps needs an owner.`,
+      );
+    }
+  }
+  for (const appSlug of [builderName, reviewerName]) {
+    if (tryApi("GET", `/apps/${appSlug}`) !== undefined) {
+      problems.push(
+        `A GitHub App named ${appSlug} already exists (app names are unique on GitHub). ` +
+          `If it's left from an earlier run, delete it at https://github.com/settings/apps/${appSlug}/advanced.`,
+      );
+    }
+  }
+  try {
+    const base = process.env["GITHUB_API_URL"] ?? "https://api.github.com";
+    const response = await fetch(`${base}/zen`, {
+      headers: { "user-agent": "tx-factory-create" },
+    });
+    if (!response.ok && response.status !== 403) {
+      problems.push(
+        `Node can't reach ${base} (HTTP ${String(response.status)}).`,
+      );
+    }
+  } catch (error) {
+    problems.push(
+      `Node can't reach the GitHub API, which it needs to see the app installs: ${String(error)}`,
+    );
+  }
+  if (problems.length > 0) {
+    stop(
+      `Nothing was created. Fix these first:\n${problems.map((x) => `  - ${x}`).join("\n")}`,
+    );
+  }
+  p.log.success(
+    `Ready: gh has repo and workflow access as ${login}, ${owner === login ? "your account" : `you own ${owner}`}, ` +
+      "the repo and app names are free, git can commit, and the GitHub API is reachable.",
+  );
+}
+
 // 3. Files
 const s = p.spinner();
 s.start("Writing the project");
-const builderName = appName(owner, name, "builder");
-const reviewerName = appName(owner, name, "reviewer");
 await writeTemplate(dir, {
   name,
   owner: login,
@@ -214,6 +299,7 @@ writeFileSync(
   mitLicense(owner, new Date().getFullYear()),
 );
 s.stop("Project written");
+made.push(`the folder ${dir}`);
 
 // git first: "prepare" installs the lefthook hooks, which needs a repo.
 run("git", ["init", "-q", "-b", "main"], dir);
@@ -236,11 +322,17 @@ api("POST", isOrg ? `/orgs/${owner}/repos` : "/user/repos", {
   allow_auto_merge: false,
 });
 s.stop(`Created ${repoUrl}`);
+made.push(
+  `the repo: ${repoUrl}/settings (Danger Zone, Delete this repository)`,
+);
 
 // 5 and 6. Apps, from manifests, then installed on the repo
-const apps: Record<"builder" | "reviewer", { id: number; slug: string }> = {
-  builder: { id: 0, slug: "" },
-  reviewer: { id: 0, slug: "" },
+const apps: Record<
+  "builder" | "reviewer",
+  { id: number; slug: string; pem: string }
+> = {
+  builder: { id: 0, slug: "", pem: "" },
+  reviewer: { id: 0, slug: "", pem: "" },
 };
 for (const role of ["builder", "reviewer"] as const) {
   p.note(
@@ -264,7 +356,14 @@ for (const role of ["builder", "reviewer"] as const) {
   const ROLE = role.toUpperCase();
   setSecret(repo, `FACTORY_${ROLE}_APP_ID`, String(app.id));
   setSecret(repo, `FACTORY_${ROLE}_PRIVATE_KEY`, app.pem);
-  apps[role] = { id: app.id, slug: app.slug };
+  apps[role] = { id: app.id, slug: app.slug, pem: app.pem };
+  made.push(
+    `the ${role} app: ${
+      isOrg
+        ? `https://github.com/organizations/${owner}/settings/apps/${app.slug}/advanced`
+        : `https://github.com/settings/apps/${app.slug}/advanced`
+    } (Delete GitHub App)`,
+  );
   p.log.success(`${app.slug} created; its ID and key are stored as secrets`);
 }
 
@@ -275,7 +374,17 @@ for (const role of ["builder", "reviewer"] as const) {
     `${openBrowser(url) ? "Opened" : "Open"} ${url}\nChoose ${repo} (or all repositories) and click Install.`,
   );
   s.start(`Waiting for ${slug} to be installed on ${repo}`);
-  while (!installedOn(slug, repo)) {
+  for (;;) {
+    let installed = false;
+    try {
+      installed = await installedOn(apps[role], repo);
+    } catch (error) {
+      // A network blip or a GitHub error: say so and keep waiting.
+      s.message(`Still waiting for ${slug} (${String(error).slice(0, 120)})`);
+    }
+    if (installed) {
+      break;
+    }
     await wait(5000);
   }
   s.stop(`${slug} installed`);
@@ -314,6 +423,8 @@ run(
   { LEFTHOOK: "0" },
 );
 s.stop("main pushed");
+// From here on the project is usable; a failed step can be redone by hand.
+made.length = 0;
 
 // 7. Engine keys and settings
 p.note(
@@ -335,16 +446,29 @@ s.start("Labels and rulesets");
 for (const label of LABELS) {
   tryApi("POST", `/repos/${repo}/labels`, label);
 }
-if (enforced) {
+let rulesetsMade = 0;
+let rulesetError = "";
+if (enforced !== false) {
   for (const ruleset of rulesets(apps.reviewer.id)) {
-    api("POST", `/repos/${repo}/rulesets`, ruleset);
+    try {
+      api("POST", `/repos/${repo}/rulesets`, ruleset);
+      rulesetsMade++;
+    } catch (error) {
+      rulesetError = error instanceof Error ? error.message : String(error);
+    }
   }
 }
 s.stop(
-  enforced
-    ? "Labels and rulesets created"
-    : "Labels created (rulesets skipped)",
+  enforced === false
+    ? "Labels created (rulesets skipped)"
+    : `Labels and ${String(rulesetsMade)} of 3 rulesets created`,
 );
+if (rulesetError !== "") {
+  p.log.warn(
+    `GitHub refused a ruleset (on GitHub Free it needs a public repo):\n${rulesetError}\n` +
+      `Add them later under ${repoUrl}/settings/rules.`,
+  );
+}
 
 // 8. First spec issue, smoke test, switch on
 const issueBody = readFileSync(
