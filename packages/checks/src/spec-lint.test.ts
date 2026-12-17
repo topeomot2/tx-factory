@@ -110,3 +110,22 @@ describe("a spec issue has the shape planning needs", () => {
     expect(passing).toMatch(/ready for the owner to approve/);
   });
 });
+
+describe("HTML comments, as in the issue template", () => {
+  it("do not open a code block when a comment line starts with ```", () => {
+    const contracts = [
+      "<!-- The schemas the interface needs in packages/contracts, each in a",
+      '``` code block, or "None." Only code blocks are compared with the spec PR. -->',
+      "",
+      "None.",
+    ].join("\n");
+    expect(specIssueProblems(issue({ contracts }))).toEqual([]);
+  });
+
+  it("still find a real unclosed block after a comment", () => {
+    const contracts = "<!-- a note -->\n\n```ts\nexport const x = 1;";
+    expect(specIssueProblems(issue({ contracts }))[0]).toContain(
+      "never closed",
+    );
+  });
+});
