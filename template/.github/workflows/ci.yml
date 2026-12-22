@@ -2,17 +2,8 @@ name: CI
 
 on:
   pull_request:
-    # ready_for_review: a spec PR may hold todos only while it is a draft.
-    # edited: check:closes reads the description, so re-check when it changes.
-    types:
-      [
-        opened,
-        synchronize,
-        reopened,
-        ready_for_review,
-        converted_to_draft,
-        edited,
-      ]
+    # ready_for_review: a rule PR may hold todos only while it is a draft.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
 
@@ -22,8 +13,6 @@ concurrency:
 
 permissions:
   contents: read
-  # check:spec-matches-issue reads spec issues and their comments.
-  issues: read
 
 env:
   CI: true
@@ -64,22 +53,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:locks
-      - run: pnpm check:red
-      - run: pnpm check:closes
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-      - run: pnpm check:spec-matches-issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: red-proof
-          path: |
-            red/
-            reports/red-check.json
-          if-no-files-found: ignore
-          retention-days: 90
 
   integration:
     name: Integration tests

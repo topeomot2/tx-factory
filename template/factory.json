@@ -1,15 +1,12 @@
 {
   "approvers": ["{{owner}}"],
   "agents": {
-    "builder": "{{builderSlug}}[bot]",
-    "reviewer": "{{reviewerSlug}}[bot]"
+    "builder": "{{builderSlug}}[bot]"
   },
   "apps": [],
   "services": [],
   "locked": {
-    "hard": [
-      "specs/product/**",
-      "packages/contracts/**",
+    "planner": [
       "tests/e2e/*",
       "tests/e2e/scripts/**",
       "AGENTS.md",
@@ -29,14 +26,8 @@
       "**/stryker.config.js",
       "**/playwright.config.ts"
     ],
-    "light": ["specs/modules/**"]
+    "implementer": ["specs/**", "packages/contracts/**"]
   },
-  "fill": [
-    "**/src/testing/**",
-    "**/*.test.ts",
-    "**/*.test.js",
-    "tests/e2e/src/**"
-  ],
   "ownerReview": {
     "rules": [
       {
@@ -119,26 +110,24 @@
       "lines": 1500
     }
   },
-  "merge": {
-    "checks": [
-      "Check",
-      "Locks",
-      "Integration tests",
-      "E2E tests",
-      "Agent review",
-      "Owner review",
-      "Stryker (changed files)"
-    ]
-  },
   "mutation": {
     "floor": 70
   },
   "review": {
-    "maxReworks": 3,
     "minBlockerConfidence": 0.8
   },
   "hooks": {
     "doneTries": 3
+  },
+  "orchestrator": {
+    "autonomy": "review",
+    "maxHeavy": 1,
+    "models": {
+      "planner": "claude-opus-5-5",
+      "critic": "gpt-6.2-sol",
+      "implementer": "claude-sonnet-5-5",
+      "reviewer": "gpt-6.2-sol"
+    }
   },
   "digest": {
     "days": 7

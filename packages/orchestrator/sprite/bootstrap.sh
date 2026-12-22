@@ -2,8 +2,9 @@
 # Turns a fresh Fly.io Sprite (Ubuntu) into the factory box: Docker, Node,
 # pnpm, the orchestrator, the project's repo with its dependencies, and, when
 # the project has them, the Playwright browser and the container images its
-# tests start. Holds no secrets, so the repo must be one it can clone without
-# any. Safe to run again: it updates what changed and leaves the rest.
+# tests start. Clones through the broker when connect-broker.sh ran before it;
+# without a broker the repo must be public. Safe to run again: it updates what
+# changed and leaves the rest.
 #
 #   bootstrap.sh <repo url>
 #
@@ -49,15 +50,36 @@ install_docker() {
   sudo docker info --format 'Docker {{.ServerVersion}}, {{.Driver}}'
 }
 
+# git, signed in to the broker. The token goes in the environment of this one
+# process, never in its arguments, the remote's URL or a config file.
+broker_git() {
+  local token
+  token=$(sudo cat /etc/tx-factory/orchestrator-token)
+  GIT_CONFIG_COUNT=2 \
+    GIT_CONFIG_KEY_0=http.extraHeader \
+    GIT_CONFIG_VALUE_0="Authorization: Bearer $token" \
+    GIT_CONFIG_KEY_1=http.extraHeader \
+    GIT_CONFIG_VALUE_1="x-factory-event: bootstrap" \
+    git "$@"
+}
+
 # Detached, so the checkout never holds a branch a worktree may want. Git
 # refuses to switch if that would overwrite local changes, and we stop.
 fetch_repo() {
-  [ -d "$DIR/.git" ] ||
-    GIT_TERMINAL_PROMPT=0 git clone --quiet --no-checkout "$REPO" "$DIR"
+  if [ ! -d "$DIR/.git" ]; then
+    git init --quiet "$DIR"
+    git -C "$DIR" remote add origin "$REPO"
+  fi
   [ "$(git -C "$DIR" remote get-url origin)" = "$REPO" ] ||
     die "$DIR is a clone of another repo: a box serves one project"
-  git -C "$DIR" fetch --quiet origin "$REF"
-  git -C "$DIR" switch --quiet --detach FETCH_HEAD
+  local source=origin git=git broker
+  if sudo test -f /etc/tx-factory/broker; then
+    broker=$(sudo sed -n 's/^BROKER_URL=//p' /etc/tx-factory/broker)
+    source=$broker/git git=broker_git
+  fi
+  GIT_TERMINAL_PROMPT=0 "$git" -C "$DIR" fetch --quiet "$source" \
+    "+refs/heads/$REF:refs/remotes/origin/$REF"
+  git -C "$DIR" switch --quiet --detach "refs/remotes/origin/$REF"
   git -C "$DIR" log -1 --format='%h %s'
 }
 

@@ -6,6 +6,7 @@
     "DATABASE_URL",
     "SMTP_URL",
     "MAILPIT_URL",
+    "FACTORY_RUN_ID",
     "DOCKER_*",
     "TESTCONTAINERS_*"
   ],

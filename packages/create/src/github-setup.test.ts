@@ -13,50 +13,37 @@ import {
 } from "./github-setup.ts";
 
 describe("appName", () => {
-  it("joins owner, project and role", () => {
-    expect(appName("ada", "shop", "builder")).toBe("ada-shop-builder");
+  it("joins owner, project and builder", () => {
+    expect(appName("ada", "shop")).toBe("ada-shop-builder");
   });
 
   it("stays within GitHub's 34 characters, without a dash before the role", () => {
-    const name = appName(
-      "a-very-long-owner-name",
-      "and-a-long-project",
-      "reviewer",
-    );
+    const name = appName("a-very-long-owner-name", "and-a-long-project");
     expect(name.length).toBeLessThanOrEqual(34);
-    expect(name.endsWith("-reviewer")).toBe(true);
+    expect(name.endsWith("-builder")).toBe(true);
     expect(name).not.toContain("--");
   });
 });
 
 describe("appManifest", () => {
-  it("gives the reviewer no issue or content write access", () => {
+  it("asks only for what the broker uses, never workflows or administration", () => {
     const manifest = appManifest(
-      "r",
-      "reviewer",
+      "b",
       "https://github.com/a/b",
       "http://127.0.0.1:1/callback",
     );
     expect(manifest["default_permissions"]).toEqual({
-      contents: "read",
+      contents: "write",
       pull_requests: "write",
-      checks: "write",
+      issues: "write",
+      checks: "read",
+      metadata: "read",
     });
     expect(manifest["public"]).toBe(false);
     expect(manifest["hook_attributes"]).toEqual({
       url: "https://github.com/a/b",
       active: false,
     });
-  });
-
-  it("never lets the builder change workflows or administration", () => {
-    const manifest = appManifest("b", "builder", "u", "r");
-    const permissions = manifest["default_permissions"] as Record<
-      string,
-      string
-    >;
-    expect(permissions["workflows"]).toBeUndefined();
-    expect(permissions["administration"]).toBeUndefined();
   });
 });
 
@@ -80,8 +67,8 @@ describe("manifestPage", () => {
 });
 
 describe("rulesets", () => {
-  it("requires every Actions check plus the reviewer app's Agent review, with no bypass", () => {
-    const [checks] = rulesets(4242);
+  it("requires every Actions check, with no bypass", () => {
+    const [checks] = rulesets();
     expect(checks?.["name"]).toBe("main: checks");
     expect(checks?.["bypass_actors"]).toEqual([]);
     const rules = checks?.["rules"] as {
@@ -93,15 +80,11 @@ describe("rulesets", () => {
     const required =
       rules.find((r) => r.type === "required_status_checks")?.parameters
         ?.required_status_checks ?? [];
-    expect(required.map((r) => r.context)).toEqual([
-      ...ACTIONS_CHECKS,
-      "Agent review",
-    ]);
-    expect(required.at(-1)?.integration_id).toBe(4242);
+    expect(required.map((r) => r.context)).toEqual(ACTIONS_CHECKS);
   });
 
   it("names the three rulesets project-tx-ind uses", () => {
-    expect(rulesets(1).map((r) => r["name"])).toEqual([
+    expect(rulesets().map((r) => r["name"])).toEqual([
       "main: checks",
       "main: review",
       "spec branches",
@@ -120,15 +103,21 @@ describe("rulesetsEnforced", () => {
 });
 
 describe("LABELS", () => {
-  it("has every label the workflows use, once", () => {
+  it("has every label the factory reads or sets, once", () => {
     const names = LABELS.map((l) => l.name);
+    // GitHub refuses a label with a longer description.
+    expect(LABELS.filter((l) => l.description.length > 100)).toEqual([]);
     expect(new Set(names).size).toBe(names.length);
     for (const used of [
       "spec",
       "approved",
-      "factory:build",
-      "factory:building",
-      "changes-requested",
+      "resume",
+      "stop",
+      "factory:working",
+      "autonomy:ask",
+      "autonomy:review",
+      "autonomy:full",
+      "autonomy:confirm-full",
       "owner-review",
       "needs-human",
       "digest",

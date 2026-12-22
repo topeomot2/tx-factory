@@ -9,7 +9,6 @@ export interface TemplateValues {
   name: string;
   owner: string;
   builderSlug: string;
-  reviewerSlug: string;
   factoryVersion: string;
 }
 
@@ -17,12 +16,11 @@ const PLACEHOLDERS = [
   "name",
   "owner",
   "builderSlug",
-  "reviewerSlug",
   "factoryVersion",
 ] as const;
 
 /**
- * Replaces each `{{placeholder}}` with its value. Only the five known
+ * Replaces each `{{placeholder}}` with its value. Only the four known
  * names are replaced, so GitHub expressions (`${{ github.ref }}`) and any
  * other braces are left as they are.
  */
@@ -80,6 +78,25 @@ export async function writeTemplate(
   }
 }
 
+/** Replaces a name in every file of the project the template wrote. */
+export async function replaceInProject(
+  dir: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  const written = await files(templateDir());
+  for (const file of written) {
+    const path = join(dir, file);
+    if (!existsSync(path)) {
+      continue;
+    }
+    const text = await readFile(path, "utf8");
+    if (text.includes(from)) {
+      await writeFile(path, text.replaceAll(from, to));
+    }
+  }
+}
+
 /** The project's README, written instead of copied. */
 export function readme(name: string, repo: string): string {
   return `# ${name}
@@ -91,9 +108,13 @@ the checks make sure they followed the process.
 ## Start a feature
 
 1. Open a new issue with the **Spec** template, from GitHub, the \`gh\` CLI
-   or any coding agent (it can follow \`.agents/skills/write-specs\`).
+   or any coding agent (\`specs/_templates/\` shows the shape).
 2. Fix anything the Spec lint comment points out.
-3. Add the \`approved\` label. The factory takes it from there.
+3. Add the \`approved\` label. The factory picks it up within 5 minutes and
+   opens a pull request for you to merge.
+
+A new app comes first: add it on a \`spec/<topic>\` branch, because its
+config files are locked for the factory.
 
 See \`AGENTS.md\` for how the repo works and \`docs/rules/automation.md\` for
 what runs on its own and how to stop it.

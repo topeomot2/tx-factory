@@ -14,7 +14,7 @@ Environment=FACTORY_MODE=dry-run
 Environment=FACTORY_STATE_DIR=/home/sprite/factory
 Environment=FACTORY_REPO_DIR=/home/sprite/project
 Environment=FACTORY_SPRITE_ENV=/.sprite/bin/sprite-env
-# BROKER_URL, written by install-factory.sh.
+# BROKER_URL, written by connect-broker.sh.
 EnvironmentFile=/etc/tx-factory/broker
 # Overrides for this box, such as FACTORY_MODE. Optional.
 EnvironmentFile=-/etc/tx-factory/env

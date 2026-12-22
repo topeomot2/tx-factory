@@ -5,14 +5,13 @@ Tests are written from specs, never from the implementation.
 
 ## Two levels
 
-| Level   | Folder     | Describes                              | Drives                                                       | Lock  |
-| ------- | ---------- | -------------------------------------- | ------------------------------------------------------------ | ----- |
-| Product | `product/` | Behaviour a user or caller can observe | E2E tests in `tests/e2e`                                     | Hard  |
-| Module  | `modules/` | One module's interface                 | Unit (`*.test.ts`) and property tests (`*.property.test.ts`) | Light |
+| Level   | Folder     | Describes                              | Drives                                                       | Lock |
+| ------- | ---------- | -------------------------------------- | ------------------------------------------------------------ | ---- |
+| Product | `product/` | Behaviour a user or caller can observe | E2E tests in `tests/e2e`                                     | Yes  |
+| Module  | `modules/` | One module's interface                 | Unit (`*.test.ts`) and property tests (`*.property.test.ts`) | Yes  |
 
-- **Hard lock:** changes only with human approval.
-- **Light lock:** may change when the design is refactored; the change is
-  proposed and a reviewer approves it.
+Both are locked for the implementer: the planner writes them from the
+approved spec issue, and only a change request changes them after that.
 
 Start a new spec by copying a file from `_templates/`.
 

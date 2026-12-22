@@ -1,0 +1,293 @@
+// Everything the CLI does on Fly.io, through the user's own `fly` login: the
+// broker (a Fly app) and the box (a Sprite). Secrets go to fly on standard
+// input, never in its arguments or in a file.
+import { execFileSync, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** Where bootstrap.sh installs the orchestrator, with its box scripts. */
+const BOX_SCRIPTS =
+  "/opt/tx-factory/node_modules/@tx-factory/orchestrator/sprite";
+
+/** Runs fly and returns what it printed. Throws with fly's own error. */
+export function fly(args: string[], input?: string): string {
+  const run = spawnSync("fly", args, {
+    encoding: "utf8",
+    input: input ?? "",
+  });
+  if (run.error !== undefined) {
+    throw run.error;
+  }
+  if (run.status !== 0) {
+    const said = `${run.stderr}${run.stdout}`.trim();
+    throw new Error(`\`fly ${args.slice(0, 3).join(" ")}\` failed: ${said}`);
+  }
+  return run.stdout.trim();
+}
+
+/** Runs fly with its output shown, for the slow steps. */
+function flyShown(args: string[], cwd?: string): void {
+  execFileSync("fly", args, { cwd, stdio: ["ignore", "inherit", "inherit"] });
+}
+
+/** Why fly can't be used, or undefined when it is ready. */
+export function flyProblem(): string | undefined {
+  const version = spawnSync("fly", ["version"], { encoding: "utf8" });
+  if (version.error !== undefined || version.status !== 0) {
+    return "The Fly.io CLI (`fly`) is not installed, or not on your PATH. See https://fly.io/docs/flyctl/install/.";
+  }
+  const sprites = spawnSync("fly", ["sprites", "--help"], { encoding: "utf8" });
+  if (!sprites.stdout.includes("automations")) {
+    return "This `fly` is too old to manage Sprites. Run: fly version upgrade";
+  }
+  if (spawnSync("fly", ["auth", "whoami"]).status !== 0) {
+    return "fly is not signed in. Run: fly auth login";
+  }
+  return undefined;
+}
+
+/** The Fly organizations of this login: `fly orgs list` maps slug to name. */
+export function flyOrgs(): { slug: string; name: string }[] {
+  const orgs = JSON.parse(fly(["orgs", "list", "--json"])) as Record<
+    string,
+    string
+  >;
+  return Object.entries(orgs).map(([slug, name]) => ({ slug, name }));
+}
+
+/** A Fly name: lowercase letters, digits and dashes, at most 63 characters. */
+export function flyName(owner: string, project: string, role: string): string {
+  const base = `${owner}-${project}`
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+    .slice(0, 62 - role.length)
+    .replace(/-+$/, "");
+  return `${base}-${role}`;
+}
+
+export function flyNameProblem(name: string): string | undefined {
+  return /^[a-z][a-z0-9-]{1,61}[a-z0-9]$/.test(name)
+    ? undefined
+    : "Use 3 to 63 lowercase letters, digits and dashes, starting with a letter";
+}
+
+export interface BrokerTokens {
+  orchestrator: string;
+  agent: string;
+}
+
+export function newTokens(): BrokerTokens {
+  return {
+    orchestrator: randomBytes(32).toString("hex"),
+    agent: randomBytes(32).toString("hex"),
+  };
+}
+
+/** The tokens as NAME=value lines: what the broker and the box both read. */
+export function tokenLines(tokens: BrokerTokens): string {
+  return (
+    `BROKER_ORCHESTRATOR_TOKEN=${tokens.orchestrator}\n` +
+    `BROKER_AGENT_TOKEN=${tokens.agent}\n`
+  );
+}
+
+/**
+ * Secrets as the NAME=value lines `fly secrets import` reads. A key file's
+ * line breaks become `\n`, which the broker turns back.
+ */
+export function secretLines(secrets: Record<string, string>): string {
+  return Object.entries(secrets)
+    .map(([name, value]) => {
+      const line = value.trim().replace(/\r?\n/g, "\\n");
+      return `${name}=${line}\n`;
+    })
+    .join("");
+}
+
+/** The Fly files: bundled next to dist/ when published, else the packages'. */
+export function flyFile(name: string): string {
+  const candidates = [
+    `../fly/${name}`,
+    `../../broker/${name}`,
+    `../../orchestrator/sprite/${name}`,
+  ].map((path) => fileURLToPath(new URL(path, import.meta.url)));
+  const found = candidates.find((path) => existsSync(path));
+  if (found === undefined) {
+    throw new Error(`${name} not found in ${candidates.join(" or ")}`);
+  }
+  return found;
+}
+
+export function fillFlyToml(
+  text: string,
+  values: { app: string; repo: string; owners: string; region: string },
+): string {
+  return text
+    .replaceAll("{{app}}", values.app)
+    .replaceAll("{{repo}}", values.repo)
+    .replaceAll("{{owners}}", values.owners)
+    .replace(/^primary_region = .*$/m, `primary_region = "${values.region}"`);
+}
+
+/** Stores secrets on the broker's app, for its next deploy. */
+export function setBrokerSecrets(app: string, lines: string): void {
+  fly(["secrets", "import", "--app", app, "--stage"], lines);
+}
+
+/** Deploys the published broker package as the app `app`. */
+export async function deployBroker(options: {
+  app: string;
+  repo: string;
+  owners: string;
+  region: string;
+  version: string;
+}): Promise<void> {
+  // A folder of its own: fly sends the folder it runs in to the builder.
+  const dir = await mkdtemp(join(tmpdir(), "tx-broker-"));
+  try {
+    const toml = await readFile(flyFile("fly.toml"), "utf8");
+    await writeFile(join(dir, "fly.toml"), fillFlyToml(toml, options));
+    await copyFile(flyFile("Dockerfile"), join(dir, "Dockerfile"));
+    flyShown(
+      [
+        "deploy",
+        "--config",
+        "fly.toml",
+        "--build-arg",
+        `VERSION=${options.version}`,
+        // One machine, as fly.toml says: the box is its only caller.
+        "--ha=false",
+        "--yes",
+      ],
+      dir,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** The status of a GET to the broker, or undefined when it can't be reached. */
+export async function brokerStatus(
+  url: string,
+  path: string,
+  token?: string,
+): Promise<number | undefined> {
+  try {
+    const response = await fetch(`${url}${path}`, {
+      headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    await response.body?.cancel();
+    return response.status;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The arguments that run a command on the box, uploading files first. */
+export function onBox(
+  sprite: { name: string; org: string },
+  command: string[],
+  files: string[] = [],
+  flags: string[] = [],
+): string[] {
+  return [
+    "sprites",
+    "exec",
+    "--org",
+    sprite.org,
+    "--sprite",
+    sprite.name,
+    "--no-port-forward",
+    ...flags,
+    ...files.flatMap((file) => ["--file", `${flyFile(file)}:/tmp/${file}`]),
+    "--",
+    ...command,
+  ];
+}
+
+/** Creates the box and sets it up, up to a factory that is not on yet. */
+export function setUpBox(
+  sprite: { name: string; org: string },
+  options: {
+    repoUrl: string;
+    brokerUrl: string;
+    tokens: BrokerTokens;
+    onStep: (step: string) => void;
+  },
+): void {
+  options.onStep("Giving the box its broker tokens");
+  fly(
+    onBox(
+      sprite,
+      ["bash", "/tmp/connect-broker.sh", options.brokerUrl],
+      ["connect-broker.sh"],
+    ),
+    tokenLines(options.tokens),
+  );
+  options.onStep("Installing Docker, Node and the factory on the box");
+  flyShown(
+    onBox(
+      sprite,
+      ["bash", "/tmp/bootstrap.sh", `${options.repoUrl}.git`],
+      ["bootstrap.sh"],
+      // Without input, fly picks a long command up again after a dropped line.
+      ["--no-stdin"],
+    ),
+  );
+  fly(onBox(sprite, ["bash", `${BOX_SCRIPTS}/install-factory.sh`]));
+}
+
+/** One poll in dry-run mode. Throws with the poll's log when it fails. */
+export function smokeTest(sprite: { name: string; org: string }): void {
+  const poll = ["sudo", "systemctl", "start", "factory-poll.service"];
+  try {
+    fly(onBox(sprite, poll));
+  } catch (error) {
+    let log = "";
+    try {
+      log = fly(
+        onBox(sprite, [
+          "sudo",
+          "journalctl",
+          "--unit=factory-poll",
+          "--lines=30",
+          "--no-pager",
+        ]),
+      );
+    } catch {
+      // The first error is the one to show.
+    }
+    throw new Error(`${String(error)}\n${log}`, { cause: error });
+  }
+}
+
+/** Lets the factory act on GitHub, and polls every 5 minutes from now on. */
+export function switchOn(sprite: { name: string; org: string }): void {
+  fly(
+    onBox(sprite, ["sudo", "tee", "/etc/tx-factory/env"]),
+    "FACTORY_MODE=ship\n",
+  );
+  fly([
+    "sprites",
+    "automations",
+    "create",
+    "--org",
+    sprite.org,
+    "--sprite",
+    sprite.name,
+    "factory-poll",
+    "--cron",
+    "*/5 * * * *",
+    "--exec",
+    "--",
+    "sudo",
+    "systemctl",
+    "start",
+    "factory-poll.service",
+  ]);
+}
