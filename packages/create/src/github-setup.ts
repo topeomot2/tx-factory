@@ -1,36 +1,25 @@
-// What the CLI asks GitHub to create, as plain data: the two app
-// manifests, the labels and the rulesets. No I/O here.
-
-export type AppRole = "builder" | "reviewer";
+// What the CLI asks GitHub to create, as plain data: the builder app's
+// manifest, the labels and the rulesets. No I/O here.
 
 /** GitHub limits an app's name to 34 characters. */
-export function appName(owner: string, project: string, role: AppRole): string {
-  const suffix = `-${role}`;
+export function appName(owner: string, project: string): string {
+  const suffix = "-builder";
   const base = `${owner}-${project}`.slice(0, 34 - suffix.length);
   return `${base.replace(/-+$/, "")}${suffix}`;
 }
 
-/** Permissions each app gets: no more than its workflows use. */
-export const APP_PERMISSIONS: Record<AppRole, Record<string, string>> = {
-  builder: {
-    contents: "write",
-    pull_requests: "write",
-    issues: "write",
-    checks: "read",
-    actions: "read",
-    statuses: "read",
-  },
-  reviewer: {
-    contents: "read",
-    pull_requests: "write",
-    checks: "write",
-  },
+/** What the builder app may do: no more than the broker asks for. */
+export const APP_PERMISSIONS: Record<string, string> = {
+  contents: "write",
+  pull_requests: "write",
+  issues: "write",
+  checks: "read",
+  metadata: "read",
 };
 
 /** The manifest GitHub's "create app from manifest" page reads. */
 export function appManifest(
   name: string,
-  role: AppRole,
   repoUrl: string,
   redirectUrl: string,
 ): Record<string, unknown> {
@@ -38,13 +27,11 @@ export function appManifest(
     name,
     url: repoUrl,
     description:
-      role === "builder"
-        ? "tx-factory builder: pushes branches, opens and merges factory PRs"
-        : "tx-factory reviewer: reviews PRs and reports the Agent review check",
+      "tx-factory builder: pushes task branches, opens and merges factory PRs",
     public: false,
     redirect_url: redirectUrl,
     hook_attributes: { url: repoUrl, active: false },
-    default_permissions: APP_PERMISSIONS[role],
+    default_permissions: APP_PERMISSIONS,
     default_events: [],
   };
 }
@@ -100,24 +87,39 @@ export const LABELS: Label[] = [
     description: "The owner approved this spec; the factory starts",
   },
   {
-    name: "factory:planned",
-    color: "c5def5",
-    description: "The planner opened the spec PR",
+    name: "resume",
+    color: "0e8a16",
+    description: "Owner: start a new attempt, or approve the plan",
   },
   {
-    name: "factory:build",
-    color: "5319e7",
-    description: "Run the tester and implementer on this PR",
+    name: "stop",
+    color: "b60205",
+    description: "Owner: stop this task for good",
   },
   {
-    name: "factory:building",
+    name: "factory:working",
     color: "d4c5f9",
-    description: "The tester and implementer are working",
+    description: "The factory is working on this",
   },
   {
-    name: "changes-requested",
-    color: "e99695",
-    description: "The Agent review asked for changes",
+    name: "autonomy:ask",
+    color: "c5def5",
+    description: "Owner: stop after the plan and wait for resume",
+  },
+  {
+    name: "autonomy:review",
+    color: "c5def5",
+    description: "Owner: open the PR; the owner merges it",
+  },
+  {
+    name: "autonomy:full",
+    color: "c5def5",
+    description: "Owner: merge the PR when green (needs autonomy:confirm-full)",
+  },
+  {
+    name: "autonomy:confirm-full",
+    color: "c5def5",
+    description: "Owner: confirms autonomy:full on this issue",
   },
   {
     name: "owner-review",
@@ -139,7 +141,7 @@ export const LABELS: Label[] = [
 /** GitHub Actions' app ID, the source of every check the workflows report. */
 export const GITHUB_ACTIONS_APP_ID = 15368;
 
-/** Checks reported by the project's own workflows (see factory.json merge.checks). */
+/** Checks reported by the project's own workflows (also the broker's REQUIRED_CHECKS). */
 export const ACTIONS_CHECKS = [
   "Check",
   "Locks",
@@ -150,7 +152,7 @@ export const ACTIONS_CHECKS = [
 ];
 
 /** The three rulesets project-tx-ind runs with, for a new repo. */
-export function rulesets(reviewerAppId: number): Record<string, unknown>[] {
+export function rulesets(): Record<string, unknown>[] {
   const main = { ref_name: { include: ["~DEFAULT_BRANCH"], exclude: [] } };
   return [
     {
@@ -167,13 +169,10 @@ export function rulesets(reviewerAppId: number): Record<string, unknown>[] {
           parameters: {
             strict_required_status_checks_policy: false,
             do_not_enforce_on_create: false,
-            required_status_checks: [
-              ...ACTIONS_CHECKS.map((context) => ({
-                context,
-                integration_id: GITHUB_ACTIONS_APP_ID,
-              })),
-              { context: "Agent review", integration_id: reviewerAppId },
-            ],
+            required_status_checks: ACTIONS_CHECKS.map((context) => ({
+              context,
+              integration_id: GITHUB_ACTIONS_APP_ID,
+            })),
           },
         },
       ],

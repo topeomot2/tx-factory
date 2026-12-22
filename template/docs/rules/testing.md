@@ -27,9 +27,8 @@ inner loop.
   seam, with an adapter (an in-memory fake is best). Mock only what you do
   not own.
 - **Shared fakes** live in `src/testing/` of the app or package, e.g.
-  `apps/api/src/testing/fake-account-store.ts`. Planning or
-  implementation writes them; like test files they are fill-only: lines
-  may be added, never changed once there. Never copy a fake into a second
+  `apps/api/src/testing/fake-account-store.ts`. The implementer
+  writes them. Never copy a fake into a second
   test file: move it there. Production code never imports from
   `src/testing/`.
 - **Contracts in assertions:** parse responses with the contract schema
@@ -61,7 +60,9 @@ inner loop.
 - Use only the apps' interface: HTTP via the `request` fixture, UI via
   `page`. Never import app code; shared shapes come from `@repo/contracts`.
 - `pnpm test:e2e` starts the services, then Playwright starts the apps
-  (`webServer` in `playwright.config.ts`).
+  (`webServer` in `playwright.config.ts`). The factory runs one such
+  run at a time (`orchestrator.maxHeavy` in `factory.json`), so fixed app
+  ports are safe. Give each run its own ports before raising it.
 - No fixed waits (`waitForTimeout`). Wait for a condition or a response.
 - Each test sets up its own data and does not depend on another test.
 

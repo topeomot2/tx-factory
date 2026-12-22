@@ -3,13 +3,12 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { fill, writeTemplate } from "./template.ts";
+import { fill, replaceInProject, writeTemplate } from "./template.ts";
 
 const values = {
   name: "shop",
   owner: "ada",
   builderSlug: "ada-shop-builder",
-  reviewerSlug: "ada-shop-reviewer",
   factoryVersion: "0.1.0-next.7",
 };
 
@@ -42,18 +41,31 @@ describe("writeTemplate", () => {
     expect(factory.approvers).toEqual(["ada"]);
     expect(factory.agents).toEqual({
       builder: "ada-shop-builder[bot]",
-      reviewer: "ada-shop-reviewer[bot]",
     });
     const pkg = await readFile(join(dir, "package.json"), "utf8");
     expect(pkg).toContain('"@tx-factory/checks": "0.1.0-next.7"');
     for (const file of [
-      "package.json",
-      "factory.json",
+      "AGENTS.md",
+      "docs/rules/automation.md",
       ".github/CODEOWNERS",
-      ".github/workflows/build.yml",
+      ".github/workflows/digest.yml",
     ]) {
       expect(await readFile(join(dir, file), "utf8")).not.toMatch(
-        /\{\{(name|owner|builderSlug|reviewerSlug|factoryVersion)\}\}/,
+        /\{\{(name|owner|builderSlug|factoryVersion)\}\}/,
+      );
+    }
+    expect(
+      await readFile(join(dir, ".github/workflows/digest.yml"), "utf8"),
+    ).toContain("digest.yml@v0.1.0-next.7");
+  });
+
+  it("renames the app everywhere once GitHub chose its slug", async () => {
+    dir = join(await mkdtemp(join(tmpdir(), "txf-")), "shop");
+    await writeTemplate(dir, values);
+    await replaceInProject(dir, "ada-shop-builder", "ada-shop-builder-2");
+    for (const file of ["factory.json", "AGENTS.md"]) {
+      expect(await readFile(join(dir, file), "utf8")).toContain(
+        "ada-shop-builder-2",
       );
     }
   });

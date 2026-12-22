@@ -6,9 +6,9 @@ labels: ["spec"]
 ---
 
 <!--
-Planning (the write-specs skill) fills this in from specs/_templates/.
-The owner approves it by adding the "approved" label; nothing else counts.
-Before writing the spec PR, check: pnpm spec:approved <this issue number>
+Write it with an agent, from specs/_templates/. The owner approves it by
+adding the "approved" label; nothing else counts. The factory then plans
+and builds it (pnpm spec:approved <this issue number> checks the label).
 Keep the four "##" sections below. The Spec lint workflow comments on this
 issue if its shape would fail planning (pnpm spec:lint <n> checks it too).
 -->

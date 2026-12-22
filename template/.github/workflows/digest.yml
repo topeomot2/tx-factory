@@ -15,5 +15,4 @@ jobs:
       contents: read
       issues: write
       pull-requests: read
-    uses: topeomot2/tx-factory/.github/workflows/digest.yml@v0.1.0-next.7
-    secrets: inherit
+    uses: topeomot2/tx-factory/.github/workflows/digest.yml@v{{factoryVersion}}

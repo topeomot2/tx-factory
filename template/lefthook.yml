@@ -13,11 +13,6 @@ pre-commit:
     2_rules:
       run: pnpm --silent hooks:check-commit
 
-commit-msg:
-  commands:
-    rules:
-      run: pnpm --silent hooks:check-msg {1}
-
 pre-push:
   piped: true
   commands:

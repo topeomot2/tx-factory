@@ -1,12 +1,29 @@
 #!/usr/bin/env node
 // npm create @tx-factory@next: asks a few questions, then creates a GitHub
-// repo with the whole factory set up and files its first spec issue.
+// repo with the whole factory set up, its broker and box on Fly.io, and files
+// its first spec issue.
 // Run with --dry-run to only write the project folder and check it.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as p from "@clack/prompts";
-import { createApp, installedOn } from "./apps.ts";
+import { createApp, installationId } from "./apps.ts";
+import {
+  brokerStatus,
+  deployBroker,
+  fly,
+  flyName,
+  flyNameProblem,
+  flyOrgs,
+  flyProblem,
+  newTokens,
+  secretLines,
+  setBrokerSecrets,
+  setUpBox,
+  smokeTest,
+  switchOn,
+  tokenLines,
+} from "./fly.ts";
 import {
   LABELS,
   appName,
@@ -15,18 +32,13 @@ import {
   rulesets,
   rulesetsEnforced,
 } from "./github-setup.ts";
+import { api, inUserShell, probe, openBrowser, scopes, tryApi } from "./gh.ts";
 import {
-  api,
-  gh,
-  inUserShell,
-  probe,
-  openBrowser,
-  scopes,
-  setSecret,
-  setVariable,
-  tryApi,
-} from "./gh.ts";
-import { mitLicense, readme, writeTemplate } from "./template.ts";
+  mitLicense,
+  readme,
+  replaceInProject,
+  writeTemplate,
+} from "./template.ts";
 
 const dryRun = process.argv.includes("--dry-run");
 const skipScopeCheck = process.argv.includes("--skip-scope-check");
@@ -115,6 +127,10 @@ if (nodeIssue !== undefined) {
 }
 let login = "you";
 if (!dryRun) {
+  const flyIssue = flyProblem();
+  if (flyIssue !== undefined) {
+    stop(flyIssue);
+  }
   try {
     login = (api("GET", "/user") as { login: string }).login;
   } catch {
@@ -219,8 +235,36 @@ const repo = `${owner}/${name}`;
 const repoUrl = `https://github.com/${repo}`;
 const dir = resolve(name);
 
-const builderName = appName(owner, name, "builder");
-const reviewerName = appName(owner, name, "reviewer");
+const builderName = appName(owner, name);
+const factoryVersion =
+  pinAt === -1 ? version : (process.argv[pinAt + 1] ?? version);
+
+// Fly: which organization pays, and where the broker runs.
+let flyOrg = "";
+let region = "iad";
+if (!dryRun) {
+  const choices = flyOrgs();
+  flyOrg =
+    choices.length === 1
+      ? (choices[0]?.slug ?? "")
+      : answer(
+          await p.select({
+            message: "Which Fly.io organization pays for the box and broker",
+            options: choices.map((o) => ({
+              value: o.slug,
+              label: `${o.name} (${o.slug})`,
+            })),
+          }),
+        );
+  region = answer(
+    await p.text({
+      message: "Fly.io region for the broker (fly platform regions lists them)",
+      initialValue: region,
+      validate: (v) =>
+        /^[a-z]{3}$/.test(v ?? "") ? undefined : "Three letters, such as iad",
+    }),
+  );
+}
 
 // 2b. Readiness: everything the run needs, checked before anything is
 // made, so it can't stop halfway for a reason known up front.
@@ -246,11 +290,23 @@ if (!dryRun) {
       );
     }
   }
-  for (const appSlug of [builderName, reviewerName]) {
-    if (tryApi("GET", `/apps/${appSlug}`) !== undefined) {
+  if (tryApi("GET", `/apps/${builderName}`) !== undefined) {
+    problems.push(
+      `A GitHub App named ${builderName} already exists (app names are unique on GitHub). ` +
+        `If it's left from an earlier run, delete it at https://github.com/settings/apps/${builderName}/advanced.`,
+    );
+  }
+  // The broker's image and the box install these two from npm.
+  for (const part of ["broker", "orchestrator"]) {
+    try {
+      execFileSync(
+        "npm",
+        ["view", `@tx-factory/${part}@${factoryVersion}`, "version"],
+        { stdio: "pipe", shell: process.platform === "win32" },
+      );
+    } catch {
       problems.push(
-        `A GitHub App named ${appSlug} already exists (app names are unique on GitHub). ` +
-          `If it's left from an earlier run, delete it at https://github.com/settings/apps/${appSlug}/advanced.`,
+        `npm has no @tx-factory/${part}@${factoryVersion}, or can't be reached.`,
       );
     }
   }
@@ -276,7 +332,7 @@ if (!dryRun) {
   }
   p.log.success(
     `Ready: gh has repo and workflow access as ${login}, ${owner === login ? "your account" : `you own ${owner}`}, ` +
-      "the repo and app names are free, git can commit, and the GitHub API is reachable.",
+      "the repo and app names are free, git can commit, fly is signed in, and the GitHub API is reachable.",
   );
 }
 
@@ -288,8 +344,7 @@ await writeTemplate(dir, {
   owner: login,
   // Final slugs come from GitHub; fixed below if GitHub changed them.
   builderSlug: builderName,
-  reviewerSlug: reviewerName,
-  factoryVersion: pinAt === -1 ? version : (process.argv[pinAt + 1] ?? version),
+  factoryVersion,
 });
 // The project (and its CI) uses the Node that created it.
 writeFileSync(resolve(dir, ".nvmrc"), `${process.versions.node}\n`);
@@ -309,7 +364,7 @@ run("pnpm", ["check"], dir);
 s.stop("Installed and checked");
 
 if (dryRun) {
-  p.outro(`Dry run done: ${dir}. Nothing was created on GitHub.`);
+  p.outro(`Dry run done: ${dir}. Nothing was created on GitHub or Fly.io.`);
   process.exit(0);
 }
 
@@ -326,76 +381,54 @@ made.push(
   `the repo: ${repoUrl}/settings (Danger Zone, Delete this repository)`,
 );
 
-// 5 and 6. Apps, from manifests, then installed on the repo
-const apps: Record<
-  "builder" | "reviewer",
-  { id: number; slug: string; pem: string }
-> = {
-  builder: { id: 0, slug: "", pem: "" },
-  reviewer: { id: 0, slug: "", pem: "" },
-};
-for (const role of ["builder", "reviewer"] as const) {
-  p.note(
-    `GitHub will show a prefilled page for the ${role} app. Check it and click\n` +
-      "Create GitHub App. The ID and key come back here and are stored as\n" +
-      "secrets; you never copy them.",
-    `${role} app`,
-  );
-  const app = await createApp({
-    owner,
-    isOrg,
-    name: role === "builder" ? builderName : reviewerName,
-    role,
-    repoUrl,
-    onUrl: (url, opened) => {
-      p.log.info(
-        opened ? `Opened ${url}` : `Open this in your browser: ${url}`,
-      );
-    },
-  });
-  const ROLE = role.toUpperCase();
-  setSecret(repo, `FACTORY_${ROLE}_APP_ID`, String(app.id));
-  setSecret(repo, `FACTORY_${ROLE}_PRIVATE_KEY`, app.pem);
-  apps[role] = { id: app.id, slug: app.slug, pem: app.pem };
-  made.push(
-    `the ${role} app: ${
-      isOrg
-        ? `https://github.com/organizations/${owner}/settings/apps/${app.slug}/advanced`
-        : `https://github.com/settings/apps/${app.slug}/advanced`
-    } (Delete GitHub App)`,
-  );
-  p.log.success(`${app.slug} created; its ID and key are stored as secrets`);
-}
-
-for (const role of ["builder", "reviewer"] as const) {
-  const { slug } = apps[role];
-  const url = `https://github.com/apps/${slug}/installations/new`;
-  p.log.info(
-    `${openBrowser(url) ? "Opened" : "Open"} ${url}\nChoose ${repo} (or all repositories) and click Install.`,
-  );
-  s.start(`Waiting for ${slug} to be installed on ${repo}`);
-  for (;;) {
-    let installed = false;
-    try {
-      installed = await installedOn(apps[role], repo);
-    } catch (error) {
-      // A network blip or a GitHub error: say so and keep waiting.
-      s.message(`Still waiting for ${slug} (${String(error).slice(0, 120)})`);
-    }
-    if (installed) {
-      break;
-    }
+// 5. The builder app, from a manifest, then installed on the repo
+p.note(
+  "GitHub will show a prefilled page for the builder app, which the factory\n" +
+    "acts as. Check it and click Create GitHub App. The ID and key come back\n" +
+    "here and go to the broker; you never copy them.",
+  "builder app",
+);
+const builder = await createApp({
+  owner,
+  isOrg,
+  name: builderName,
+  repoUrl,
+  onUrl: (url, opened) => {
+    p.log.info(opened ? `Opened ${url}` : `Open this in your browser: ${url}`);
+  },
+});
+made.push(
+  `the builder app: ${
+    isOrg
+      ? `https://github.com/organizations/${owner}/settings/apps/${builder.slug}/advanced`
+      : `https://github.com/settings/apps/${builder.slug}/advanced`
+  } (Delete GitHub App)`,
+);
+const installUrl = `https://github.com/apps/${builder.slug}/installations/new`;
+p.log.info(
+  `${openBrowser(installUrl) ? "Opened" : "Open"} ${installUrl}\nChoose only ${repo} and click Install.`,
+);
+s.start(`Waiting for ${builder.slug} to be installed on ${repo}`);
+let installation: number | undefined;
+while (installation === undefined) {
+  try {
+    installation = await installationId(builder, repo);
+  } catch (error) {
+    // A network blip or a GitHub error: say so and keep waiting.
+    s.message(
+      `Still waiting for ${builder.slug} (${String(error).slice(0, 120)})`,
+    );
+  }
+  if (installation === undefined) {
     await wait(5000);
   }
-  s.stop(`${slug} installed`);
 }
+s.stop(`${builder.slug} installed`);
 
-// factory.json names the apps by their final slugs.
-const manifestPath = resolve(dir, "factory.json");
-const factory = readFileSync(manifestPath, "utf8")
-  .replace(`${builderName}[bot]`, `${apps.builder.slug}[bot]`)
-  .replace(`${reviewerName}[bot]`, `${apps.reviewer.slug}[bot]`);
-writeFileSync(manifestPath, factory);
+// factory.json, AGENTS.md and the docs name the app by its final slug.
+if (builder.slug !== builderName) {
+  await replaceInProject(dir, builderName, builder.slug);
+}
 
 s.start("Committing and pushing main");
 run("git", ["add", "-A"], dir);
@@ -423,25 +456,107 @@ run(
   { LEFTHOOK: "0" },
 );
 s.stop("main pushed");
-// From here on the project is usable; a failed step can be redone by hand.
-made.length = 0;
 
-// 7. Engine keys and settings
+// 6. The broker, as its own Fly app: it alone holds the keys
+const tokens = newTokens();
+let brokerApp = flyName(owner, name, "broker");
+for (;;) {
+  try {
+    fly(["apps", "create", brokerApp, "--org", flyOrg]);
+    break;
+  } catch (error) {
+    // App names are unique across Fly, so the first choice may be taken.
+    p.log.warn(error instanceof Error ? error.message : String(error));
+    brokerApp = answer(
+      await p.text({
+        message: "Another name for the broker's Fly app",
+        initialValue: `${brokerApp}-2`,
+        validate: (v) => flyNameProblem(v ?? ""),
+      }),
+    );
+  }
+}
+made.push(`the broker: fly apps destroy ${brokerApp}`);
+const brokerUrl = `https://${brokerApp}.fly.dev`;
+
 p.note(
-  "The planner, tester and implementer run Claude Code; the reviewer runs\n" +
-    "Codex (a different vendor). Keys go straight to repo secrets.",
-  "Agent keys",
+  "The planner and implementer run Claude; the critic and reviewer run an\n" +
+    "OpenAI model, so a different vendor checks the work. Use an Anthropic API\n" +
+    "key (console.anthropic.com), not a Claude Code token. The keys go straight\n" +
+    "to the broker's Fly secrets; the box never sees them.",
+  "Model keys",
 );
-const claude = answer(
-  await p.password({
-    message: "Claude Code token (from `claude setup-token`)",
-  }),
+const required = (value: string | undefined) =>
+  value === undefined || value.trim() === "" ? "This key is needed" : undefined;
+const askAnthropic = async () =>
+  answer(
+    await p.password({ message: "Anthropic API key", validate: required }),
+  );
+const askOpenai = async () =>
+  answer(await p.password({ message: "OpenAI API key", validate: required }));
+let keys = {
+  ANTHROPIC_API_KEY: await askAnthropic(),
+  OPENAI_API_KEY: await askOpenai(),
+};
+setBrokerSecrets(
+  brokerApp,
+  tokenLines(tokens) +
+    secretLines({
+      GITHUB_APP_ID: String(builder.id),
+      GITHUB_INSTALLATION_ID: String(installation),
+      GITHUB_APP_PRIVATE_KEY: builder.pem,
+    }),
 );
-setSecret(repo, "CLAUDE_CODE_OAUTH_TOKEN", claude);
-const openai = answer(await p.password({ message: "OpenAI API key" }));
-setSecret(repo, "OPENAI_API_KEY", openai);
-setVariable(repo, "FACTORY_ENABLED", "false");
+for (;;) {
+  setBrokerSecrets(brokerApp, secretLines(keys));
+  p.log.step(`Deploying the broker to ${brokerUrl}`);
+  await deployBroker({
+    app: brokerApp,
+    repo,
+    owners: login,
+    region,
+    version: factoryVersion,
+  });
+  s.start("Checking the broker and both keys");
+  let healthy = false;
+  for (let i = 0; i < 60 && !healthy; i++) {
+    healthy = (await brokerStatus(brokerUrl, "/health")) === 200;
+    if (!healthy) {
+      await wait(5000);
+    }
+  }
+  if (!healthy) {
+    s.stop("The broker does not answer");
+    stop(
+      `${brokerUrl}/health did not answer. See: fly logs --app ${brokerApp}`,
+    );
+  }
+  const anthropic = await brokerStatus(
+    brokerUrl,
+    "/anthropic/v1/models",
+    tokens.agent,
+  );
+  const openai = await brokerStatus(
+    brokerUrl,
+    "/openai/v1/models",
+    tokens.agent,
+  );
+  if (anthropic === 200 && openai === 200) {
+    s.stop("The broker is up and both keys work");
+    break;
+  }
+  s.stop("A key did not work");
+  if (anthropic !== 200) {
+    p.log.warn(`Anthropic answered ${String(anthropic ?? "nothing")}.`);
+    keys = { ...keys, ANTHROPIC_API_KEY: await askAnthropic() };
+  }
+  if (openai !== 200) {
+    p.log.warn(`OpenAI answered ${String(openai ?? "nothing")}.`);
+    keys = { ...keys, OPENAI_API_KEY: await askOpenai() };
+  }
+}
 
+// 7. Labels and rulesets, before the factory can open a PR
 s.start("Labels and rulesets");
 for (const label of LABELS) {
   tryApi("POST", `/repos/${repo}/labels`, label);
@@ -449,7 +564,7 @@ for (const label of LABELS) {
 let rulesetsMade = 0;
 let rulesetError = "";
 if (enforced !== false) {
-  for (const ruleset of rulesets(apps.reviewer.id)) {
+  for (const ruleset of rulesets()) {
     try {
       api("POST", `/repos/${repo}/rulesets`, ruleset);
       rulesetsMade++;
@@ -470,7 +585,32 @@ if (rulesetError !== "") {
   );
 }
 
-// 8. First spec issue, smoke test, switch on
+// 8. The box: a Sprite that runs the factory
+const sprite = { name: flyName(owner, name, "factory"), org: flyOrg };
+p.log.step(`Creating the box ${sprite.name} (a few minutes)`);
+fly(["sprites", "create", sprite.name, "--org", sprite.org, "--skip-console"]);
+made.push(
+  `the box: fly sprites destroy --org ${sprite.org} --sprite ${sprite.name}`,
+);
+setUpBox(sprite, {
+  repoUrl,
+  brokerUrl,
+  tokens,
+  onStep: (step) => {
+    p.log.step(step);
+  },
+});
+s.start("Smoke test: the box reads the repo's issues through the broker");
+try {
+  smokeTest(sprite);
+} catch (error) {
+  s.stop("The smoke test did not pass");
+  stop(error instanceof Error ? error.message : String(error));
+}
+switchOn(sprite);
+s.stop("Smoke test passed; the factory is on and polls every 5 minutes");
+
+// 9. The first spec issue
 const issueBody = readFileSync(
   resolve(dir, ".github/ISSUE_TEMPLATE/spec.md"),
   "utf8",
@@ -484,66 +624,20 @@ const issue = api("POST", `/repos/${repo}/issues`, {
   title: `Spec: ${idea === "" ? "health check" : idea.slice(0, 60)}`,
   body: issueBody,
   labels: ["spec"],
-}) as { number: number; html_url: string };
-
-s.start("Smoke test: both apps sign in from Actions");
-// GitHub can take a moment to pick up the workflows of a new repo.
-for (let attempt = 1; ; attempt++) {
-  try {
-    gh([
-      "workflow",
-      "run",
-      "factory-smoke.yml",
-      "-R",
-      repo,
-      "-f",
-      `issue=${String(issue.number)}`,
-    ]);
-    break;
-  } catch (error) {
-    if (attempt === 12) {
-      s.stop("Could not start the smoke test");
-      stop(
-        `\`gh workflow run factory-smoke.yml\` kept failing: ${String(error)}\n` +
-          `Run it from ${repoUrl}/actions, then set FACTORY_ENABLED to true.`,
-      );
-    }
-    await wait(5000);
-  }
-}
-await wait(10000);
-let conclusion = "";
-for (let i = 0; i < 60 && conclusion === ""; i++) {
-  const runs = api(
-    "GET",
-    `/repos/${repo}/actions/workflows/factory-smoke.yml/runs?per_page=1`,
-  ) as { workflow_runs: { status: string; conclusion: string | null }[] };
-  const latest = runs.workflow_runs[0];
-  if (latest?.status === "completed") {
-    conclusion = latest.conclusion ?? "";
-  } else {
-    await wait(5000);
-  }
-}
-if (conclusion !== "success") {
-  s.stop("Smoke test did not pass");
-  stop(
-    `The smoke test ${conclusion === "" ? "did not finish" : `ended: ${conclusion}`}. ` +
-      `See ${repoUrl}/actions. FACTORY_ENABLED stays false until it passes.`,
-  );
-}
-setVariable(repo, "FACTORY_ENABLED", "true");
-s.stop("Smoke test passed; the factory is on");
+}) as { html_url: string };
 
 p.note(
   [
     `Repo:        ${repoUrl}`,
     `First spec:  ${issue.html_url}`,
-    `Apps:        https://github.com/apps/${apps.builder.slug}, https://github.com/apps/${apps.reviewer.slug}`,
-    `Settings:    ${repoUrl}/settings/variables/actions`,
+    `App:         https://github.com/apps/${builder.slug}`,
+    `Broker:      ${brokerUrl} (fly logs --app ${brokerApp})`,
+    `Box:         fly sprites console --org ${sprite.org} --sprite ${sprite.name}`,
     "",
-    "Refine the spec issue with any tool until Spec lint is happy, then add",
-    "the `approved` label. The factory takes it from there.",
+    "First add the app the feature belongs to, on a spec/<topic> branch: the",
+    "factory may not create an app's config files. Then refine the spec issue",
+    "until Spec lint is happy and add the `approved` label. The factory picks",
+    "it up within 5 minutes and opens a pull request for you to merge.",
   ].join("\n"),
   "Done",
 );

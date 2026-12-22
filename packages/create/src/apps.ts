@@ -4,12 +4,7 @@
 import { createSign, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import {
-  type AppRole,
-  appManifest,
-  manifestPage,
-  manifestUrl,
-} from "./github-setup.ts";
+import { appManifest, manifestPage, manifestUrl } from "./github-setup.ts";
 import { api, openBrowser } from "./gh.ts";
 
 export interface CreatedApp {
@@ -29,7 +24,6 @@ export async function createApp(options: {
   owner: string;
   isOrg: boolean;
   name: string;
-  role: AppRole;
   repoUrl: string;
   onUrl: (url: string, opened: boolean) => void;
 }): Promise<CreatedApp> {
@@ -42,7 +36,6 @@ export async function createApp(options: {
       if (url.pathname === "/") {
         const manifest = appManifest(
           options.name,
-          options.role,
           options.repoUrl,
           `http://127.0.0.1:${String(port)}/callback`,
         );
@@ -100,15 +93,15 @@ export function appJwt(appId: number, pem: string, now = Date.now()): string {
 }
 
 /**
- * True once the app is installed with access to the repo. Asks as the app
- * itself (GET /repos/{repo}/installation), because a gh login token is not
+ * The app's installation on the repo, or undefined while it is not installed
+ * there. Asks as the app itself (GET /repos/{repo}/installation), because a gh login token is not
  * allowed to list app installations. GITHUB_API_URL points it elsewhere
  * (GitHub Enterprise, or a test server).
  */
-export async function installedOn(
+export async function installationId(
   app: { id: number; pem: string },
   repo: string,
-): Promise<boolean> {
+): Promise<number | undefined> {
   const base = process.env["GITHUB_API_URL"] ?? "https://api.github.com";
   const response = await fetch(`${base}/repos/${repo}/installation`, {
     headers: {
@@ -119,12 +112,12 @@ export async function installedOn(
     },
   });
   if (response.status === 404) {
-    return false;
+    return undefined;
   }
   if (!response.ok) {
     throw new Error(
       `GitHub answered ${String(response.status)} when checking the install: ${await response.text()}`,
     );
   }
-  return true;
+  return ((await response.json()) as { id: number }).id;
 }

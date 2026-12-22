@@ -1,89 +1,35 @@
 // The rules that agent and git hooks check before work reaches CI: locked
-// paths, fill-only tests, proved tests, the red proof's own commit, commit
-// messages, branch and pull request shape, and self-approval. Pure
-// functions; the CLIs in src/cli/hooks/ read git and files and call them.
-import { matchesGlob } from "node:path";
-import {
-  fillOnlyFiles,
-  fillProblems,
-  lockViolations,
-  workKind,
-} from "./locks.ts";
-import { proofPath } from "./red.ts";
-
-/** Locked and fill-only paths, as listed in `factory.json`. */
-export interface Paths {
-  hard: readonly string[];
-  light: readonly string[];
-  fill: readonly string[];
-}
+// paths, approving a spec, commands that skip the hooks or act for the
+// owner, branch and pull request shape, and "done". Pure functions; the
+// CLIs in src/cli/hooks/ read git and files and call them.
+import { type Locks, lockedFor, workKind } from "./locks.ts";
 
 /**
- * The branch a branch's work is compared with: `impl/x` merges into
- * `spec/x`; everything else merges into `main`.
- */
-export function baseFor(branch: string): string {
-  return branch.startsWith("impl/")
-    ? `origin/spec/${branch.slice("impl/".length)}`
-    : "origin/main";
-}
-
-/**
- * Why a change to one file breaks the rules for this branch's work. Spec
- * work may change anything. Implementation work may not touch a locked
- * path or a test the red proof covers (`proved`), and may only add lines
- * to a fill-only file. `before` is the file on the base branch (undefined
- * when new); `after` is the changed file (undefined when deleted).
+ * Why a change to one file breaks the rules for this branch's work. Rule
+ * work (`spec/`) may change anything. On a task branch no edit may touch
+ * the rules; the orchestrator checks the rest by role, from git. Any
+ * other branch may not touch the rules, specs or contracts.
  */
 export function editProblems({
   branch,
   file,
-  paths,
-  proved,
-  before,
-  after,
+  locks,
 }: {
   branch: string;
   file: string;
-  paths: Paths;
-  proved: readonly string[];
-  before: string | undefined;
-  after: string | undefined;
+  locks: Locks;
 }): string[] {
   const kind = workKind(branch);
-  if (kind === "spec") {
+  if (kind === "rules") {
     return [];
   }
-  if (proved.includes(file)) {
-    return [
-      `${file}: the red proof covers this test, so it is locked. Write a ` +
-        "change request instead.",
-    ];
-  }
-  const fill = fillOnlyFiles({
-    changedFiles: [file],
-    fill: paths.fill,
-    hard: paths.hard,
-  });
-  if (fill.length === 0) {
-    const locked = lockViolations({
-      kind,
-      changedFiles: [file],
-      locked: [...paths.hard, ...paths.light],
-    });
-    return locked.map(
-      (path) =>
-        `${path}: locked for implementation work. Write a change request ` +
-        "instead, or do this on a spec/ branch.",
-    );
-  }
-  if (before === undefined) {
-    return [];
-  }
-  return fillProblems(before, after).map(
-    (problem) =>
-      `${file}: fill-only, so lines may be added but not changed (${problem})`,
-  );
+  const role = kind === "task" ? "planner" : "implementer";
+  return lockedFor(role, file, locks)
+    ? [
+        `${file}: locked for ${kind === "task" ? "task" : "this"} work. ` +
+          "Rule, check, spec and contract changes go on a spec/<topic> branch.",
+      ]
+    : [];
 }
 
 /** The `status:` of a spec's front matter, if it has one. */
@@ -324,11 +270,6 @@ export function commandProblems(command: string): string[] {
   if (/\b(?:LEFTHOOK=0|LEFTHOOK_EXCLUDE=)/.test(command)) {
     problems.push("LEFTHOOK=0 and LEFTHOOK_EXCLUDE skip the git hooks");
   }
-  if (/\bFACTORY_STAGE=/.test(command)) {
-    problems.push(
-      "FACTORY_STAGE is set by the build workflow, not by a command",
-    );
-  }
   if (has("gh", "pr", "merge")) {
     problems.push("only the owner merges a pull request");
   }
@@ -365,119 +306,21 @@ export function commandProblems(command: string): string[] {
 }
 
 /**
- * Pull request shape (`AGENTS.md`, "Branches"): a spec PR goes into
- * `main` as a draft; implementation goes into its `spec/<topic>` branch,
- * never `main`.
+ * Pull request shape (`AGENTS.md`, "Branches"): every PR goes into
+ * `main`, from a `spec/<topic>` branch (rule work), a `task/<issue>`
+ * branch (a factory task) or any other branch.
  */
-export function prProblems({
-  head,
-  base,
-  draft,
-}: {
-  head: string;
-  base: string;
-  draft: boolean;
-}): string[] {
-  if (head.startsWith("spec/")) {
-    if (base === "main" && !draft) {
-      return [
-        "a spec PR into main opens as a draft; it is marked ready once " +
-          "its implementation is merged into it",
-      ];
-    }
-    return [];
-  }
-  const expected = head.startsWith("impl/")
-    ? `spec/${head.slice("impl/".length)}`
-    : "spec/<topic>";
-  const ok = head.startsWith("impl/")
-    ? base === expected
-    : base.startsWith("spec/");
-  return ok
+export function prProblems({ base }: { base: string }): string[] {
+  return base === "main"
     ? []
-    : [
-        `${head} is implementation work, so its PR goes into ${expected}, ` +
-          `not ${base}. Rule and check changes go on a spec/ branch.`,
-      ];
+    : [`a PR goes into main, not ${base}: there are no stacked PRs any more`];
 }
 
-/**
- * Why a commit of these staged files breaks the rules. Nobody commits on
- * `main`. The red proof is committed on its own. Implementation commits
- * only fill-only files (tests and fakes) until its red proof is
- * committed: tests first, then the proof, then code. `hasProof` says the
- * proof is already in `HEAD`.
- */
-export function commitProblems({
-  branch,
-  staged,
-  fill,
-  hasProof,
-}: {
-  branch: string;
-  staged: readonly string[];
-  fill: readonly string[];
-  hasProof: boolean;
-}): string[] {
-  if (branch === "main") {
-    return [
-      "no commits on main: work on a spec/<topic> or impl/<topic> branch",
-    ];
-  }
-  const proofs = staged.filter((file) => matchesGlob(file, "red/**"));
-  const others = staged.filter((file) => !proofs.includes(file));
-  if (proofs.length > 0 && others.length > 0) {
-    return [
-      `commit the red proof (${proofs.join(", ")}) on its own, then the code`,
-    ];
-  }
-  if (workKind(branch) === "spec" || hasProof || proofs.length > 0) {
-    return [];
-  }
-  const code = others.filter(
-    (file) => !fill.some((glob) => matchesGlob(file, glob)),
-  );
-  return code.length === 0
-    ? []
-    : [
-        `${code.join(", ")}: commit the tests and the red proof ` +
-          `(pnpm red:record, ${proofPath(branch)}) before any code`,
-      ];
-}
-
-/** A requirement ID list at the start of a commit message. */
-const NAMES_IDS = /^[A-Z][A-Z0-9]*-\d+(?:, [A-Z][A-Z0-9]*-\d+)*: \S/;
-
-/**
- * Implementation commits after the red proof turn tests green, so each
- * message starts with the requirements it turns green:
- * `ACC-3, ACC-4: check the password on log in`. The proof's own commit,
- * merges, reverts and fixups are exempt, as is all spec work.
- */
-export function messageProblems({
-  branch,
-  hasProof,
-  proofOnly,
-  message,
-}: {
-  branch: string;
-  hasProof: boolean;
-  proofOnly: boolean;
-  message: string;
-}): string[] {
-  if (workKind(branch) === "spec" || !hasProof || proofOnly) {
-    return [];
-  }
-  const subject = message.split("\n")[0] ?? "";
-  if (/^(?:Merge |Revert "|fixup! |squash! )/.test(subject)) {
-    return [];
-  }
-  return NAMES_IDS.test(subject)
-    ? []
-    : [
-        "start the message with every requirement this commit turns " +
-          'green, e.g. "ACC-3, ACC-4: check the password on log in"',
-      ];
+/** Why a commit on this branch breaks the rules: nobody commits on main. */
+export function commitProblems({ branch }: { branch: string }): string[] {
+  return branch === "main"
+    ? ["no commits on main: work on a spec/<topic> or other branch"]
+    : [];
 }
 
 /** One check that "done" needs, run as `pnpm <script>`. */
@@ -486,41 +329,20 @@ export interface DoneStep {
   env: Record<string, string>;
 }
 
-/** Which part of the work an agent is doing: all of it, or only the tests. */
-export type DoneStage = "all" | "tests";
-
 /**
  * The checks that must pass before work is done (`AGENTS.md`, "Done
- * means"), as CI would run them on this branch's pull request. A spec
- * branch's PR is a draft until its implementation merges, so its todos
- * are allowed; integration and E2E tests are left to CI (they need
- * Docker). In the `tests` stage (the tester agent, which stops once the
- * red proof is committed) the unit tests fail on purpose, so typecheck
- * and lint run instead of `check`; every other step stays.
+ * means"), as CI runs them on this branch's pull request. Integration and
+ * E2E tests are left to CI (they need Docker).
  */
-export function doneSteps(
-  branch: string,
-  stage: DoneStage = "all",
-): DoneStep[] {
-  const kind = workKind(branch);
-  const first: DoneStep[] =
-    stage === "tests"
-      ? [
-          { script: "typecheck", env: {} },
-          { script: "lint", env: {} },
-        ]
-      : [{ script: "check", env: {} }];
+export function doneSteps(branch: string): DoneStep[] {
   const steps: DoneStep[] = [
-    ...first,
+    { script: "check", env: {} },
     { script: "format:check", env: {} },
     { script: "check:spec-ids", env: {} },
-    { script: "check:todos", env: { PR_DRAFT: String(kind === "spec") } },
+    { script: "check:todos", env: { PR_DRAFT: "false" } },
   ];
   if (branch !== "main") {
     steps.push({ script: "check:locks", env: {} });
-    if (kind === "impl") {
-      steps.push({ script: "check:red", env: {} });
-    }
   }
   return steps;
 }

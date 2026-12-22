@@ -54,15 +54,6 @@ export function parseScopes(response: string): string[] {
     .filter((s) => s !== "");
 }
 
-/** Stores a repo secret. The value goes to gh on stdin, never argv or disk. */
-export function setSecret(repo: string, name: string, value: string): void {
-  gh(["secret", "set", name, "-R", repo], value);
-}
-
-export function setVariable(repo: string, name: string, value: string): void {
-  gh(["variable", "set", name, "-R", repo, "--body", value]);
-}
-
 export type Probe =
   | { state: "ok"; shell: boolean }
   | { state: "missing" }

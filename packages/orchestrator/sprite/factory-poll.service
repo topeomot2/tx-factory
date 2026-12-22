@@ -14,7 +14,7 @@ Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Environment=FACTORY_MODE=dry-run
 Environment=FACTORY_STATE_DIR=/home/sprite/factory
 Environment=FACTORY_REPO_DIR=/home/sprite/project
-# BROKER_URL, written by install-factory.sh.
+# BROKER_URL, written by connect-broker.sh.
 EnvironmentFile=/etc/tx-factory/broker
 EnvironmentFile=-/etc/tx-factory/env
 LoadCredential=orchestrator-token:/etc/tx-factory/orchestrator-token

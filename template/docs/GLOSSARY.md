@@ -178,34 +178,20 @@ From Matt Pocock's `codebase-design` skill (MIT).
 
 ### Locked
 
-- **Is:** a file that implementation work may read but not change: specs,
-  contracts, and tests once their red proof is committed. Test files and
-  shared fakes are **fill-only** before that: todos become tests and lines
-  may be added, but none may change. **Hard lock**: changes need human approval. **Light
-  lock**: a reviewer approves a proposed change.
+- **Is:** a file a role may read but not change (`locked` in
+  `factory.json`). The rules and checks are locked for every role
+  (`locked.planner`); specs and contracts are also locked for the
+  implementer (`locked.implementer`), which raises a change request
+  instead. Only a `spec/` branch changes the rules.
 - **Avoid:** frozen, read-only, protected.
 
 ### Todo
 
 - **Is:** a test planning writes down but does not fill in:
   `it.todo("ACC-3: ...")`, or `test.fixme("WEB-1: ...", () => {})` in
-  E2E. It names one requirement and never fails. Implementation turns it
-  into a real test with the same title. Allowed only on a draft spec PR
-  (`pnpm check:todos`).
+  E2E. It names one requirement and never fails. The factory writes
+  none; allowed only on a draft rule PR (`pnpm check:todos`).
 - **Avoid:** placeholder, pending test.
-
-### Red proof
-
-- **Is:** `red/<topic>.json`, committed by implementation after it fills
-  the todos and before it writes code: the commit whose new tests failed,
-  and how each failed. `pnpm red:record` writes it; `pnpm check:red`
-  re-runs the tests at that commit to confirm it.
-- **Lives:** `red/`; the `red-proof` artifact of the CI `Locks` job.
-
-### Locking commit
-
-- **Retired:** RED was once judged at the newest commit on a spec branch
-  that changed a test. It is now judged at the red proof's commit.
 
 ### Draft requirement
 
@@ -242,3 +228,9 @@ From Matt Pocock's `codebase-design` skill (MIT).
 - **Is:** how implementation work asks for a change to a locked file: it
   stops, explains the problem and proposes the change, instead of editing.
 - **Avoid:** workaround, override.
+
+### Error code
+
+- **Is:** the stable `code` field of an `ApiError`, e.g. `not_found`.
+  Callers branch on it; it is never reworded.
+- **Not:** the `message`, which is for humans and may change.

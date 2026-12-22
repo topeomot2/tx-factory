@@ -1,91 +1,91 @@
 import { matchesGlob } from "node:path";
 
-/** Spec and test work, or implementation work. */
-export type WorkKind = "spec" | "impl";
-
 /**
- * Branches named `spec/...` carry spec and test work. Every other branch is
- * treated as implementation work, the strictest case.
+ * The kind of work a branch carries. `spec/<topic>` is the owner's rule and
+ * check work, which may change anything. `task/<issue>` is a factory task,
+ * planned and built by the orchestrator's roles. Any other branch is a
+ * person's or a chat agent's change, the strictest case.
  */
+export type WorkKind = "rules" | "task" | "other";
+
 export function workKind(branch: string): WorkKind {
-  return branch.startsWith("spec/") ? "spec" : "impl";
+  if (branch.startsWith("spec/")) {
+    return "rules";
+  }
+  return /^task\/\d+$/.test(branch) ? "task" : "other";
 }
 
-/** Changed files that the given kind of work may not touch. */
+/** What each role may not change (`factory.json` "locked"). */
+export interface Locks {
+  /** Locked for every role: the rules and the checks. */
+  planner: readonly string[];
+  /** Also locked for the implementer: specs and contracts. */
+  implementer: readonly string[];
+}
+
+/** The implementer owns every test, also beside a locked contract. */
+const IMPLEMENTER_OWNS = ["packages/contracts/**/*.test.ts"];
+
+const matches = (file: string, globs: readonly string[]) =>
+  globs.some((glob) => matchesGlob(file, glob));
+
+/** Whether `role` may not change `file`. */
+export function lockedFor(
+  role: "planner" | "implementer",
+  file: string,
+  locks: Locks,
+): boolean {
+  if (matches(file, locks.planner)) {
+    return true;
+  }
+  return (
+    role === "implementer" &&
+    matches(file, locks.implementer) &&
+    !matches(file, IMPLEMENTER_OWNS)
+  );
+}
+
+/**
+ * The subject of the commit the orchestrator makes once the owner's approval
+ * is recorded in a task's specs (`packages/orchestrator/src/task.ts`). The
+ * planner's work comes before it, the implementer's after it.
+ */
+export const APPROVAL_COMMIT =
+  /^Record the owner's approval of #\d+ in its specs$/;
+
+/**
+ * Changed files that break the locks. Rule work may change anything. A
+ * task may never change the rules, and may change specs and contracts only
+ * while planning: `sinceApproval` lists the files changed after its last
+ * approval commit (every changed file when it has none), and those may not
+ * be specs or contracts. Other work may change neither.
+ */
 export function lockViolations({
   kind,
   changedFiles,
-  locked,
+  sinceApproval,
+  locks,
 }: {
   kind: WorkKind;
   changedFiles: readonly string[];
-  locked: readonly string[];
+  sinceApproval: readonly string[];
+  locks: Locks;
 }): string[] {
-  if (kind === "spec") {
-    return [];
+  switch (kind) {
+    case "rules":
+      return [];
+    case "task":
+      return [
+        ...new Set([
+          ...changedFiles.filter((file) => lockedFor("planner", file, locks)),
+          ...sinceApproval.filter((file) =>
+            lockedFor("implementer", file, locks),
+          ),
+        ]),
+      ];
+    case "other":
+      return changedFiles.filter((file) =>
+        lockedFor("implementer", file, locks),
+      );
   }
-  return changedFiles.filter((file) =>
-    locked.some((glob) => matchesGlob(file, glob)),
-  );
-}
-
-/**
- * Changed files that implementation work may fill in but not rewrite: test
- * files and shared fakes, matched by `fill` and by no `hard` glob. Planning
- * leaves a todo for each requirement in them; implementation turns the
- * todos into real tests and may add lines, but may not change or remove
- * anything else (see `fillProblems`).
- */
-export function fillOnlyFiles({
-  changedFiles,
-  fill,
-  hard,
-}: {
-  changedFiles: readonly string[];
-  fill: readonly string[];
-  hard: readonly string[];
-}): string[] {
-  const matches = (file: string, globs: readonly string[]) =>
-    globs.some((glob) => matchesGlob(file, glob));
-  return changedFiles.filter(
-    (file) => matches(file, fill) && !matches(file, hard),
-  );
-}
-
-/** Todo calls (`it.todo(...)`, `test.fixme(..., () => {})`), over any lines. */
-const TODO_CALL = /\b(?:it|test)\.(?:todo|fixme)\([\s\S]*?\);/g;
-
-/** Import statements, which change when a filled test needs a new name. */
-const IMPORT = /^import\b[\s\S]*?;[ \t]*$/gm;
-
-/**
- * The lines of a fill-only file that implementation changed or removed.
- * Every line of `before` must still be in `after`, in order, except todo
- * calls (which become real tests), imports and blank lines. Lines may be
- * added anywhere. `after` is undefined when the file was deleted.
- */
-export function fillProblems(
-  before: string,
-  after: string | undefined,
-): string[] {
-  if (after === undefined) {
-    return ["deleted"];
-  }
-  const kept = before
-    .replace(TODO_CALL, "")
-    .replace(IMPORT, "")
-    .split("\n")
-    .filter((line) => line.trim() !== "");
-  const lines = after.split("\n");
-  const problems: string[] = [];
-  let at = 0;
-  for (const line of kept) {
-    const found = lines.indexOf(line, at);
-    if (found === -1) {
-      problems.push(`changed or removed: ${line.trim()}`);
-    } else {
-      at = found + 1;
-    }
-  }
-  return problems;
 }

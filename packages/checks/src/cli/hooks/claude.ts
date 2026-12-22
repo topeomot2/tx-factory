@@ -10,15 +10,13 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { closesProblems } from "../../closes.ts";
+import { join } from "node:path";
 import {
   APPROVED,
   commandProblems,
   prProblems,
   shellWriteTargets,
 } from "../../hooks.ts";
-import { branchIssuesToClose } from "../closing.ts";
 import { factoryNumber } from "../github.ts";
 import { git, root } from "../shared.ts";
 import { branch, checkEdit, repoPath } from "./context.ts";
@@ -93,36 +91,7 @@ function ghPrCreateProblems(command: string): string[] {
     new RegExp(String.raw`(?:${names})[=\s]+["']?([^\s"']+)`).exec(
       command,
     )?.[1];
-  const head = option("--head|-H") ?? branch;
-  const base = option("--base|-B") ?? "main";
-  const bodyFile = option("--body-file|-F");
-  const body =
-    bodyFile === undefined
-      ? (/(?:--body|-b)[=\s]+(["'])([\s\S]*?)\1/.exec(command)?.[2] ?? "")
-      : readOr(bodyFile);
-  return [
-    ...prProblems({ head, base, draft: /(?:--draft|\s-d)\b/.test(command) }),
-    ...closingProblems(head, base, body),
-  ];
-}
-
-function readOr(path: string): string {
-  try {
-    return readFileSync(resolve(cwd, path), "utf8");
-  } catch {
-    return "";
-  }
-}
-
-/**
- * A spec PR into main must close the spec issues its specs newly name.
- * Checked only when the PR is for the branch checked out here.
- */
-function closingProblems(head: string, base: string, body: string): string[] {
-  if (base !== "main" || !head.startsWith("spec/") || head !== branch) {
-    return [];
-  }
-  return closesProblems(branchIssuesToClose("origin/main"), body);
+  return prProblems({ base: option("--base|-B") ?? "main" });
 }
 
 /** `gh api .../pulls` creating a PR: its -f/-F fields. */
@@ -134,17 +103,10 @@ function ghApiPrProblems(command: string): string[] {
     new RegExp(String.raw`-[fF]\s+(["']?)${name}=([\s\S]*?)\1(?:\s|$)`).exec(
       command,
     )?.[2];
-  const head = field("head");
-  if (head === undefined) {
+  if (field("head") === undefined) {
     return [];
   }
-  const rawBody = field("body") ?? "";
-  const body = rawBody.startsWith("@") ? readOr(rawBody.slice(1)) : rawBody;
-  const base = field("base") ?? "main";
-  return [
-    ...prProblems({ head, base, draft: field("draft") === "true" }),
-    ...closingProblems(head, base, body),
-  ];
+  return prProblems({ base: field("base") ?? "main" });
 }
 
 function preToolProblems(): string[] {
@@ -154,10 +116,7 @@ function preToolProblems(): string[] {
       return [];
     }
     const after = contentAfter(file);
-    return checkEdit(file, after ?? onDisk(file), {
-      checkApproval: true,
-      linesKnown: after !== undefined,
-    });
+    return checkEdit(file, after ?? onDisk(file), { checkApproval: true });
   }
   if (toolName === "Bash") {
     const command = text(toolInput["command"]);
@@ -170,7 +129,7 @@ function preToolProblems(): string[] {
       ...ghPrCreateProblems(command),
       ...ghApiPrProblems(command),
       ...targets.flatMap((file) =>
-        checkEdit(file, undefined, { checkApproval: false, linesKnown: false }),
+        checkEdit(file, undefined, { checkApproval: false }),
       ),
     ];
   }
@@ -192,12 +151,7 @@ function preToolProblems(): string[] {
     return [`only the owner adds or removes the "${APPROVED}" label`];
   }
   if (github === "create_pull_request") {
-    const head = text(toolInput["head"]) || branch;
-    const base = text(toolInput["base"]) || "main";
-    return [
-      ...prProblems({ head, base, draft: toolInput["draft"] === true }),
-      ...closingProblems(head, base, text(toolInput["body"])),
-    ];
+    return prProblems({ base: text(toolInput["base"]) || "main" });
   }
   return [];
 }

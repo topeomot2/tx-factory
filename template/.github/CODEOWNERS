@@ -4,8 +4,8 @@
 # to request the owner's review on them.
 #
 # Specs and contracts are approved on their spec issue (the `approved`
-# label), and tests are guarded by the locks, the red proof and review, so
-# they are not listed here. Agents open PRs as the builder app, which is
+# label), and tests are guarded by the locks, review and the mutation floor,
+# so they are not listed here. Agents open PRs as the builder app, which is
 # why the owner can review them (factory.json "agents").
 
 # The rules

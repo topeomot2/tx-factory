@@ -5,8 +5,7 @@ name: Spec lint
 
 # Checks a spec issue's shape (pnpm spec:lint) as soon as it is opened or
 # edited, before the owner adds "approved", and keeps one comment on the
-# issue up to date with what to fix. The approval workflow runs the same
-# check and stops before planning while it fails. Issue events run this
+# issue up to date with what to fix. Issue events run this
 # file from main only, so a branch cannot change what it does.
 on:
   workflow_call:

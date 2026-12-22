@@ -4,7 +4,7 @@
   "engines": {
     "node": "^22.22.0 || ^24.11.0 || >=26.0.0"
   },
-  "description": "Start a new tx-factory project: a GitHub repo with the factory's skills, workflows, checks, apps, secrets, labels and rulesets set up, and its first spec issue filed",
+  "description": "Start a new tx-factory project: a GitHub repo with the factory's skills, checks, workflows, GitHub App, labels and rulesets, its broker and box on Fly.io, and its first spec issue",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -16,13 +16,14 @@
   },
   "files": [
     "dist",
+    "fly",
     "template"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "build": "tsc -p tsconfig.build.json && rm -rf template && cp -r ../../template template"
+    "build": "tsc -p tsconfig.build.json && rm -rf template && cp -r ../../template template && rm -rf fly && mkdir fly && cp ../broker/fly.toml ../broker/Dockerfile ../orchestrator/sprite/connect-broker.sh ../orchestrator/sprite/bootstrap.sh fly"
   },
   "publishConfig": {
     "access": "public",

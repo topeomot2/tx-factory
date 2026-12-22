@@ -1,30 +1,31 @@
 ---
 name: tdd-contracts
-description: Shared rules for writing and judging tests in this repo. Read before planning todos (write-specs), writing tests and making them pass (implement), and when reviewing whether a test is good.
+description: Shared rules for writing and judging tests in this repo. Read before planning (plan), writing tests and making them pass (implement), and when judging whether a test is good (critique, review).
 ---
 
 # TDD with contracts
 
-Tests are written from specs, against contracts, before the code. One
-agent plans: specs, contracts, stubs and a todo per requirement
-(`write-specs`). Another turns the todos into tests, proves they fail,
-then makes them pass (`implement`). This file holds the rules both share.
+Tests are written from specs, against contracts, before the code. The
+planner writes specs, contracts and stubs (the orchestrator's `plan` skill). The
+implementer writes each test, watches it fail, then makes it pass
+(the orchestrator's `implement` skill). This file holds the rules both share,
+and the critic and reviewer judge tests by.
 
 Words follow `docs/GLOSSARY.md` and the `codebase-design` skill: module,
 interface, seam, adapter.
 
 ## The flow
 
-1. A human approves a **small module spec** (a handful of requirement IDs)
-   together with its contracts in `packages/contracts`.
-2. **Tracer bullet:** a new feature starts with one E2E happy-path test
+1. A human approves a **small module spec** (a handful of requirement
+   IDs) on its spec issue.
+2. The planner lands the specs, contracts and a stub that throws
+   `NotImplemented`.
+3. **Tracer bullet:** a new feature starts with one E2E happy-path test
    from its product spec, so one thin path works end to end first.
-3. `write-specs` writes a todo for **every** requirement in that module
-   spec, plus a stub that throws `NotImplemented`. Its CI is green.
-4. `implement` turns **all** the todos into real tests first, commits
-   them, and records the red proof (`pnpm red:record`). Then it makes them
-   pass in ID order. Each commit names every requirement it turns green.
-5. Refactoring happens in review, not in this loop.
+4. For each requirement, in ID order, the implementer writes the
+   acceptance test, sees it fail for an acceptable reason, then makes it
+   pass with inner TDD loops. Each commit names every requirement it turns
+   green.
 
 ## What makes a good test
 
@@ -63,8 +64,7 @@ interface, seam, adapter.
 ## Acceptable RED
 
 A new test must fail before the code exists, and for the right reason.
-`pnpm red:record` checks this and writes the proof; CI re-runs it
-(`pnpm check:red`):
+Watch it fail before you write the code:
 
 - **Acceptable:** an assertion failure, or `Error("NotImplemented")` from
   the stub. In a property test that shows as fast-check's "Property
@@ -77,7 +77,7 @@ A new test must fail before the code exists, and for the right reason.
 
 - **3 failed attempts at the same step: stop.** Report to a human what you
   tried and the exact failure. Do not try a fourth variation.
-- **Spec unclear:** stop with `NEEDS_CLARIFICATION` (see `write-specs`).
+- **Spec unclear:** stop with `NEEDS_CLARIFICATION` (see `plan`).
   A wrong test is worse than no test.
 
 ## Credits

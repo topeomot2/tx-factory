@@ -47,6 +47,13 @@ export function readText(path: string): string {
   return readFileSync(join(root, path), "utf8");
 }
 
+/** The test files of the workspace, as globs from the repo root. */
+export const testGlobs = [
+  "apps/*/src/**/*.test.{ts,js}",
+  "packages/*/src/**/*.test.{ts,js}",
+  "tests/e2e/src/**/*.spec.{ts,js}",
+];
+
 /** Prints the problems and sets a failing exit code, or prints the OK line. */
 export function report(
   title: string,

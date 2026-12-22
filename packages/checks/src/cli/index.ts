@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // tx-checks <check> [args...]: runs one of the checks in this folder, e.g.
 //   tx-checks locks
-//   tx-checks hooks/check-msg .git/COMMIT_EDITMSG
+//   tx-checks hooks/check-edit src/a.ts
 // Each check reads its own arguments from process.argv and reads the
 // project (factory.json, git) from the current directory, so run it from
 // the project's root.
@@ -9,28 +9,20 @@ import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const checks = [
-  "closes",
   "digest",
   "hooks/check-commit",
   "hooks/check-edit",
-  "hooks/check-msg",
   "hooks/check-pr",
   "hooks/check-push",
   "hooks/claude",
   "hooks/done",
   "locks",
-  "merge-decide",
   "mutation-floor",
   "mutation-targets",
   "owner-review",
-  "red",
-  "red-record",
-  "review-main",
   "spec-approved",
   "spec-ids",
   "spec-lint",
-  "spec-match",
-  "spec-record",
   "todos",
 ];
 
