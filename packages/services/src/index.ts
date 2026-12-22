@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DockerComposeEnvironment, Wait } from "testcontainers";
@@ -48,10 +49,17 @@ export async function startServices(): Promise<RunningServices> {
     };
   }
 
-  const environment = await new DockerComposeEnvironment(
+  const compose = new DockerComposeEnvironment(
     composeRoot(process.cwd()),
     "compose.yaml",
-  )
+  );
+  // Names the containers after the factory run that started them, so it can
+  // remove them if the test run is killed (the orchestrator's containers.ts).
+  const run = process.env["FACTORY_RUN_ID"] ?? "";
+  if (run !== "") {
+    compose.withProjectName(`factory-${run}-${randomBytes(4).toString("hex")}`);
+  }
+  const environment = await compose
     .withEnvironment({
       POSTGRES_PORTS: "5432",
       MAILPIT_SMTP_PORTS: "1025",

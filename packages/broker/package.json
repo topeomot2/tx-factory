@@ -1,0 +1,50 @@
+{
+  "name": "@tx-factory/broker",
+  "version": "0.1.0-next.7",
+  "engines": {
+    "node": "^22.22.0 || ^24.11.0 || >=26.0.0"
+  },
+  "description": "The tx-factory broker: holds the GitHub App and model keys, and lets the factory box do only what the policy allows",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/topeomot2/tx-factory.git"
+  },
+  "type": "module",
+  "bin": {
+    "tx-broker": "./src/server.ts"
+  },
+  "files": [
+    "dist",
+    "Dockerfile",
+    "fly.toml"
+  ],
+  "scripts": {
+    "start": "node src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:mutation": "stryker run",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "bin": {
+      "tx-broker": "./dist/server.js"
+    }
+  },
+  "dependencies": {
+    "@hono/node-server": "catalog:",
+    "hono": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@tx-factory/config": "workspace:*",
+    "@stryker-mutator/core": "catalog:",
+    "@stryker-mutator/vitest-runner": "catalog:",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

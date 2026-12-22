@@ -5,8 +5,15 @@ packages:
 # One version of each shared tool for the whole repo.
 # Packages ask for it with "catalog:" instead of a version range.
 catalog:
+  # The Agent SDK and the two packages it asks for (peer dependencies).
+  "@anthropic-ai/claude-agent-sdk": 0.3.353
+  "@anthropic-ai/sdk": 1.23.0
   "@clack/prompts": 1.9.0
   "@eslint/js": 10.0.1
+  "@hono/node-server": 2.1.11
+  "@modelcontextprotocol/sdk": 1.32.3
+  # The Codex CLI: the critic and reviewer run on OpenAI's model through it.
+  "@openai/codex": 0.179.0
   "@stryker-mutator/api": 10.1.1
   "@stryker-mutator/core": 10.1.1
   "@stryker-mutator/vitest-runner": 10.1.1
@@ -17,12 +24,14 @@ catalog:
   eslint-plugin-playwright: 2.12.2
   fast-check: 4.11.0
   globals: 17.14.0
+  hono: 4.13.22
   prettier: 3.10.1
   testcontainers: 12.2.2
   turbo: 2.11.13
   typescript: 6.0.3
   typescript-eslint: 8.74.0
   vitest: 5.1.2
+  zod: 4.6.7
 
 # Fail the install if the Node version does not match "engines".
 engineStrict: true

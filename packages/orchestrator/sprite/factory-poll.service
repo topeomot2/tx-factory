@@ -1,0 +1,25 @@
+# Reads the issues' labels into factory.db, then starts the orchestrator if
+# it is not running. The Sprite Automation starts this every 5 minutes; it is
+# safe to start at any time, also by hand.
+[Unit]
+Description=Factory v2 poll
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=sprite
+WorkingDirectory=/home/sprite/project
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=FACTORY_MODE=dry-run
+Environment=FACTORY_STATE_DIR=/home/sprite/factory
+Environment=FACTORY_REPO_DIR=/home/sprite/project
+# BROKER_URL, written by install-factory.sh.
+EnvironmentFile=/etc/tx-factory/broker
+EnvironmentFile=-/etc/tx-factory/env
+LoadCredential=orchestrator-token:/etc/tx-factory/orchestrator-token
+LoadCredential=agent-token:/etc/tx-factory/agent-token
+ExecStart=/usr/local/bin/node /opt/tx-factory/node_modules/@tx-factory/orchestrator/dist/cli.js poll
+TimeoutStartSec=180
+# "+" is root. Also after a failed poll: the queue may hold interrupted work.
+ExecStopPost=+/usr/bin/systemctl start --no-block factory.service

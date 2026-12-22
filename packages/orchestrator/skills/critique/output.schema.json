@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Plan critique",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "findings"],
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "Two or three sentences on the plan's weakest points"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target", "category", "problem", "mutant", "suggestion"],
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "A requirement ID, or the plan section the finding is about"
+          },
+          "category": {
+            "type": "string",
+            "enum": ["weak-proof", "missing", "wrong-value", "other"]
+          },
+          "problem": {
+            "type": "string"
+          },
+          "mutant": {
+            "type": "string",
+            "description": "For a weak proof: a wrong implementation whose tests would still pass. Empty otherwise"
+          },
+          "suggestion": {
+            "type": "string",
+            "description": "The smallest change to the plan that answers it"
+          }
+        }
+      }
+    }
+  }
+}
