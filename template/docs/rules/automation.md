@@ -121,6 +121,7 @@ issue (label `digest`) listing the PRs merged in the last 7 days
 | `stop`                     | the owner          | Stop the task for good                           |
 | `autonomy:<level>`         | the owner          | `ask`, `review` or `full` for this issue         |
 | `time:<min>`, `budget:<$>` | the owner          | This issue's limits per attempt                  |
+| `factory:working`          | the factory        | The factory is working on the issue now          |
 | `needs-human`              | the factory        | A task is blocked; the issue says why            |
 | `owner-review`             | anyone, or a check | The owner should review this before it merges    |
 | `digest`                   | the digest         | A weekly list of PRs merged without the owner    |
