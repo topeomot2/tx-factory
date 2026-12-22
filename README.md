@@ -73,7 +73,7 @@ Add these labels to an issue:
 | `resume`               | Approves the plan, or tries again after the factory stops                                                     |
 | `stop`                 | Stops the work for good                                                                                       |
 
-If the factory gets stuck, it adds `needs-human` and explains why on the issue. Reply there, then add `resume`.
+The factory adds `factory:working` to an issue while it works on it. If it gets stuck, it adds `needs-human` and explains why on the issue. Reply there, then add `resume`.
 
 ### Change the settings
 

@@ -48,6 +48,21 @@ export function isHeavy(tool: string, input: Record<string, unknown>): boolean {
   return tool === "Bash" && HEAVY.test(text(input["command"]));
 }
 
+/**
+ * A command that starts a server and so never ends by itself, where a shell
+ * would run it: not inside the text of a grep or a pkill.
+ */
+const SERVER = new RegExp(
+  [
+    /(?:^|[;&|(\n]|\bsh -c ['"])\s*/, // where a command starts
+    /(?:env\s+)?(?:\w+=\S*\s+)*/, // its variables
+    /(?:(?:pnpm|npm|npx)(?:\s+(?:--filter|-F|-C)[\s=]\S+)*\s+(?:run\s+|exec\s+)?(?:dev|start|preview)|(?:(?:pnpm|npm)(?:\s+(?:--filter|-F|-C)[\s=]\S+)*\s+exec\s+|npx\s+)?(?:astro|vite|next)\s+(?:dev|start|preview))/,
+    /(?![\w:-])/, // not `pnpm start:check`
+  ]
+    .map((part) => part.source)
+    .join(""),
+);
+
 /** `git diff main...HEAD -- src` and the like, with nothing a shell expands. */
 const READ_ONLY_GIT =
   /^git (?:diff|log|show|status|blame|ls-files|rev-parse|merge-base)(?: [\w./:@^~=,*+-]+)*$/;
@@ -71,8 +86,13 @@ export function refuseTool(
     if (/\bgit\b[^;&|\n]*\bpush\b/.test(command)) {
       return "The orchestrator does every push.";
     }
-    return HEAVY.test(command) && input["run_in_background"] === true
-      ? "Run the heavy test commands in the foreground: they wait for a slot."
+    const background = input["run_in_background"] === true;
+    if (HEAVY.test(command) && background) {
+      return "Run the heavy test commands in the foreground: they wait for a slot.";
+    }
+    // In the foreground it holds the task, and its slot, until the time limit.
+    return SERVER.test(command) && !background
+      ? "This starts a server, which never ends. The E2E tests start their own servers (playwright.config.ts). To look at the app yourself, start it in a call of its own with run_in_background."
       : undefined;
   }
   const path = text(input["file_path"]) || text(input["path"]);

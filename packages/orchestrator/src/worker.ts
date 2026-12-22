@@ -112,13 +112,15 @@ async function runTask(
   try {
     db.startTask(lease, issue);
     log(`${name}: ${runId} starts`);
+    await showWorking(deps, issue, true);
     const end = await outcome(deps, { task, lease, runId, signal: stopped });
     if (end === "interrupted") {
       db.requeueTask(issue);
       log(`${name}: interrupted, queued again`);
       return;
     }
-    if (end.state !== "done") await tellOwner(deps, task, runId, end);
+    if (end.state === "done") await showWorking(deps, issue, false);
+    else await tellOwner(deps, task, runId, end);
     db.endTask(lease, issue, {
       state: end.state,
       reason: redact(end.reason),
@@ -209,6 +211,28 @@ export class Shutdown extends Error {
   constructor() {
     super("the orchestrator is stopping");
     this.name = "Shutdown";
+  }
+}
+
+/**
+ * Puts `factory:working` on the issue while a task runs, in `ship` mode only.
+ * The label is only a sign for the owner, so failing to set it only logs.
+ */
+async function showWorking(
+  { env, broker, redact, log }: WorkerDeps,
+  issue: number,
+  working: boolean,
+): Promise<void> {
+  if (env.mode !== "ship") return;
+  try {
+    await broker.label(
+      issue,
+      working
+        ? { add: ["factory:working"], remove: ["needs-human"] }
+        : { remove: ["factory:working"] },
+    );
+  } catch (error) {
+    log(`#${String(issue)}: could not label: ${redact(messageOf(error))}`);
   }
 }
 

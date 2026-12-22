@@ -84,6 +84,7 @@ describe("in ship mode", () => {
   it("reports a blocked task on its issue, with its work on a wip branch", async () => {
     const { repo, git, agents } = setup();
     const comments: string[] = [];
+    const labels: unknown[] = [];
     const deps = createDeps(
       repo.root,
       agents({
@@ -98,7 +99,10 @@ describe("in ship mode", () => {
             comments.push(body);
             return Promise.resolve();
           },
-          label: () => Promise.resolve(),
+          label: (_issue, change) => {
+            labels.push(change);
+            return Promise.resolve();
+          },
         },
       },
     );
@@ -108,16 +112,41 @@ describe("in ship mode", () => {
     expect(deps.db.task(7)?.state).toBe("blocked");
     expect(comments).toHaveLength(1);
     expect(comments[0]).toContain("token budget");
+    expect(labels).toEqual([
+      { add: ["factory:working"], remove: ["needs-human"] },
+      { add: ["needs-human"], remove: ["factory:working"] },
+    ]);
     expect(repo.remoteHead("wip/7")).toBe(git("rev-parse", "HEAD"));
   });
 
-  it("opens the PR from the pushed branch", async () => {
-    const { repo, git, agents } = setup();
+  it("goes on when GitHub refuses the working label", async () => {
+    const { repo, agents } = setup();
     const deps = createDeps(repo.root, agents(), {
       mode: "ship",
       broker: {
         openPullFor: () => Promise.resolve(undefined),
         openPull: () => Promise.resolve({ number: 1, html_url: "https://x/1" }),
+        label: () => Promise.reject(new Error("GitHub is down")),
+      },
+    });
+    addTask(deps);
+    write(repo.root, "owner-review.json", '{"matched":true,"rules":["auth"]}');
+    await work(deps, never);
+    expect(deps.db.task(7)?.state).toBe("done");
+  });
+
+  it("opens the PR from the pushed branch", async () => {
+    const { repo, git, agents } = setup();
+    const labels: unknown[] = [];
+    const deps = createDeps(repo.root, agents(), {
+      mode: "ship",
+      broker: {
+        openPullFor: () => Promise.resolve(undefined),
+        openPull: () => Promise.resolve({ number: 1, html_url: "https://x/1" }),
+        label: (_issue, change) => {
+          labels.push(change);
+          return Promise.resolve();
+        },
       },
     });
     addTask(deps);
@@ -128,6 +157,10 @@ describe("in ship mode", () => {
       url: "https://x/1",
     });
     expect(repo.remoteHead("task/7")).toBe(git("rev-parse", "HEAD"));
+    expect(labels).toEqual([
+      { add: ["factory:working"], remove: ["needs-human"] },
+      { remove: ["factory:working"] },
+    ]);
   });
 
   it("still ends the task when GitHub cannot be told", async () => {
