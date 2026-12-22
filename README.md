@@ -1,74 +1,119 @@
 # tx-factory
 
-The shared parts of the Project TX software factory: the checks, shared
-config, reusable GitHub workflows, skills and the `@tx-factory/create` CLI
-that starts a new project from them.
+A TypeScript software factory. You describe a feature in a GitHub issue and approve it. AI agents plan it, write the tests and code, and review the work, then open a pull request for you to merge.
 
-Work in progress. [project-tx-ind](https://github.com/topeomot2/project-tx-ind)
-is the first project built on it.
+It has the following:
 
-## Layout
+- **A project starter:** one command creates a TypeScript monorepo on GitHub with the factory set up and running.
+- **Four agents:** a planner, a critic, an implementer and a reviewer. Claude models plan and write the code, and an OpenAI model checks their work.
+- **Specs and tests first:** every requirement has an ID, and a test that names it.
+- **Checks:** types, lint, unit, integration, E2E and mutation tests, plus locked files that agents cannot change.
+- **Its own machine:** the agents run on a Fly.io box, separate from your computer.
+- **A key broker:** a small Fly.io app that holds your API keys, so the agents never see them.
+- **Limits:** each attempt at a feature has a time and spending limit.
 
-| Folder                    | Package                    | What it is                                                                                                                                 |
-| ------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `packages/checks`         | `@tx-factory/checks`       | The factory's rules as scripts: locks, spec IDs, spec lint, owner review, mutation floor, hooks, digest                                    |
-| `packages/config`         | `@tx-factory/config`       | Shared tsconfig, ESLint, Prettier, Vitest and Stryker settings                                                                             |
-| `packages/services`       | `@tx-factory/services`     | Starts a project's compose services for integration tests                                                                                  |
-| `packages/orchestrator`   | `@tx-factory/orchestrator` | Takes an approved issue to a reviewed pull request on the project's Fly.io Sprite, with its role skills and the scripts that build the box |
-| `packages/broker`         | `@tx-factory/broker`       | Holds the project's GitHub App and model keys, outside the box                                                                             |
-| `packages/create`         | `@tx-factory/create`       | The CLI that starts a new project, with its broker and box: `npm create @tx-factory@next`                                                  |
-| `template/`               |                            | What the CLI copies into a new project (see `template/TEMPLATE.md`)                                                                        |
-| `specs/modules/checks.md` |                            | The spec the checks are tested against                                                                                                     |
+tx-factory is a prerelease, so expect changes between versions.
 
-The factory runs on a project's own box, not in GitHub Actions (v2). Projects
-made with v1 (`0.1.0-next.*`) keep working: they pin that version of the
-packages and of the workflows, which v2 no longer has.
+## Requirements
 
-## Using the packages
+| You need                                                           | What it is for                                                    |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| Node 22.22+, 24.11+ or 26+                                         | Runs the installer and your project                               |
+| pnpm and git                                                       | Install packages and make the first commit                        |
+| GitHub CLI (`gh`), signed in with the `repo` and `workflow` scopes | Creates the repo, labels and rules                                |
+| Fly.io CLI (`fly`), signed in to an account with billing           | Creates the box and the key broker                                |
+| Anthropic API key                                                  | The planner and implementer. A Claude Code token does not work    |
+| OpenAI API key                                                     | The critic and reviewer                                           |
+| Docker                                                             | Integration and E2E tests on your computer. Not needed to install |
 
-Each package is published to npm as JavaScript (`pnpm build` writes it to
-`dist/`); inside this repo the TypeScript source runs directly. The checks
-run through one command, from a project's root:
+To create the project in a GitHub organization, you must be an owner of it.
+
+Fly.io, Anthropic and OpenAI all charge for what you use.
+
+## Installation
 
 ```sh
-pnpm add -D @tx-factory/checks @tx-factory/config
-pnpm exec tx-checks locks
-pnpm exec tx-checks hooks/check-commit
+npm create @tx-factory@next
 ```
 
-`@tx-factory/services` looks for `compose.yaml` in the current folder or
-above it.
+The command asks for a project name, a GitHub account, public or private, a first feature, and a Fly.io organization and region. It then creates the repo, a GitHub App for the factory, the broker and the box. You confirm the GitHub App in your browser and paste in the two API keys.
 
-## Releasing
+To see the project files without creating anything on GitHub or Fly.io:
 
-Set the same version in every `packages/*/package.json`, merge, then push
-a tag such as `v0.1.0`. The Release workflow checks that the tag matches,
-runs the checks and publishes all packages. A prerelease version and tag
-such as `v0.1.0-next.0` publishes under npm's `next` tag, so it is only
-installed when asked for by version or `@next`. It needs an `NPM_TOKEN` repo
-secret that can publish to the `@tx-factory` npm scope. Every package must
-stay inside that scope, because a scope-limited token cannot create an
-unscoped package (that is why the CLI is `@tx-factory/create`).
+```sh
+npm create @tx-factory@next -- --dry-run
+```
 
-## Workflows
+On GitHub Free, private repos work, but GitHub does not enforce the rules that protect `main`.
 
-Spec lint, the weekly digest and the owner-review recheck are reusable
-workflows in
-`.github/workflows/`. A project calls them from short files in its own
-`.github/workflows/`; `template/.github/workflows/` holds those callers and
-the three check workflows that stay local (its README says why). The
-callers pin the release tag, e.g. `@v0.1.0-next.1`, the same tag that publishes
-the npm packages.
+## Usage
 
-## Working on it
+### Add an app
 
-Node 22.22+, 24.11+ or 26+ (`.nvmrc` pins the version used here) and pnpm
-(through corepack):
+A new project has no app in it. Add your first one, such as an API or a website, on a `spec/<topic>` branch and merge it. You do this yourself because the factory cannot change an app's config files.
+
+### Build a feature
+
+1. Open an issue with the **Spec** template and describe what the feature must do.
+2. Fix anything the Spec lint comment points out.
+3. Add the `approved` label. The factory picks the issue up within 5 minutes.
+4. Review the pull request and merge it.
+
+### Control the factory
+
+Add these labels to an issue:
+
+| Label                  | What it does                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `approved`             | Starts the work                                                                                               |
+| `autonomy:ask`         | Stops after the plan and waits for you                                                                        |
+| `autonomy:review`      | Opens a pull request for you to merge (the default)                                                           |
+| `autonomy:full`        | Merges the pull request when all checks pass, unless it needs your review. Also needs `autonomy:confirm-full` |
+| `time:4h`, `budget:40` | Changes the limits for each attempt. The defaults are 2 hours and $25                                         |
+| `resume`               | Approves the plan, or tries again after the factory stops                                                     |
+| `stop`                 | Stops the work for good                                                                                       |
+
+If the factory gets stuck, it adds `needs-human` and explains why on the issue. Reply there, then add `resume`.
+
+### Change the settings
+
+Settings are in `factory.json` at the root of your project. They include who can approve work, the models, the limits, the locked files and which changes always need your review.
+
+### Work on the code yourself
 
 ```sh
 pnpm install
-pnpm check          # typecheck, lint and unit tests
+pnpm dev                # run the apps
+pnpm check              # types, lint and unit tests
+pnpm test:integration   # needs Docker
+pnpm test:e2e           # needs Docker
+```
+
+`AGENTS.md` in your project explains its layout and rules.
+
+## Packages
+
+| Package                                             | What it does                                                     |
+| --------------------------------------------------- | ---------------------------------------------------------------- |
+| [`@tx-factory/create`](packages/create)             | Creates a new project                                            |
+| [`@tx-factory/orchestrator`](packages/orchestrator) | Runs the agents, from approved issue to pull request             |
+| [`@tx-factory/broker`](packages/broker)             | Holds the keys and controls what the factory can do on GitHub    |
+| [`@tx-factory/checks`](packages/checks)             | The factory's rules, run with `tx-checks`                        |
+| [`@tx-factory/config`](packages/config)             | Shared TypeScript, ESLint, Prettier, Vitest and Stryker settings |
+| [`@tx-factory/services`](packages/services)         | Starts databases and other services for tests                    |
+
+## Contributing
+
+```sh
+pnpm install
+pnpm check
 pnpm format:check
 ```
 
-MIT licensed.
+The files a new project starts with are in [`template/`](template).
+
+To release, set the same version in every `packages/*/package.json` and merge. Then push a matching tag, such as `v0.2.0-next.0`, and GitHub Actions publishes the packages to npm.
+
+## License
+
+MIT
