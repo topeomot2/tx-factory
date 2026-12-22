@@ -126,8 +126,8 @@ To release, set the same version in every `packages/*/package.json` and merge. T
 
 MIT
 
-## Sites that use tx-factory
+## Projects that use tx-factory
 
-| Site                                 | Code                                                                  |
+| Project                              | Code                                                                  |
 | ------------------------------------ | --------------------------------------------------------------------- |
 | [topeomot.com](https://topeomot.com) | [topeomot2/personal-site](https://github.com/topeomot2/personal-site) |
