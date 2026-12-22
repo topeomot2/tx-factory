@@ -60,6 +60,9 @@ For each requirement:
 4. **Green.** The acceptance test passes, and so does everything else:
    run `pnpm check`, plus `pnpm test:integration` or `pnpm test:e2e` when
    this requirement touches them. Output is clean: no errors, no warnings.
+   The E2E tests start and stop their own servers. Start one yourself only
+   to look at the app, in a call of its own with `run_in_background`, and
+   stop it before you run the tests.
 5. **Commit**, naming every requirement now green that was not before:
    `ACC-3, ACC-4: check the password on log in`. One correct change often
    turns several green; that is fine.

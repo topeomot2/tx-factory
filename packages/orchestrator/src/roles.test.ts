@@ -119,6 +119,35 @@ describe("tool calls", () => {
   });
 });
 
+describe("servers", () => {
+  // The first held a real task for 20 minutes: nothing after it could run.
+  it.each([
+    "cd apps/web; F=$PWD/x\n(CONTENT_DIR=$F/content SITE_URL=https://x.y pnpm start >/dev/null 2>&1)\npnpm exec playwright test",
+    "sh -c 'pnpm exec astro preview --port 4322'",
+    "pnpm --filter @repo/web run dev",
+    "npx vite preview & sleep 2; curl localhost:4173",
+    "npm start",
+    "cd apps/web && astro dev",
+  ])("refuses %j in the foreground", (command) => {
+    expect(refuseTool("implementer", "Bash", bash(command), where)).toContain(
+      "run_in_background",
+    );
+  });
+
+  it.each([
+    'pkill -f "astro preview"; pnpm test:e2e',
+    'grep -rn "pnpm start" docs',
+    "pnpm start:check",
+    "pnpm exec astro build",
+    "git commit -m 'start the preview'",
+    "pnpm test:e2e",
+  ])("allows %j", (command) => {
+    expect(
+      refuseTool("implementer", "Bash", bash(command), where),
+    ).toBeUndefined();
+  });
+});
+
 describe("heavy commands", () => {
   it.each([
     ["pnpm test:integration", true],
