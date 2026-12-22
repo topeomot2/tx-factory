@@ -1,6 +1,6 @@
 {
   "name": "@tx-factory/orchestrator",
-  "version": "0.1.0-next.7",
+  "version": "0.2.0-next.0",
   "engines": {
     "node": "^22.22.0 || ^24.11.0 || >=26.0.0"
   },
