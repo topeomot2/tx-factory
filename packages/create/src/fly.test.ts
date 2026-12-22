@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  brokerSettings,
   deployBroker,
   fillFlyToml,
   flyFile,
@@ -11,10 +12,12 @@ import {
   flyNameProblem,
   flyOrgs,
   flyProblem,
+  pairedWith,
   secretLines,
   setUpBox,
   smokeTest,
   switchOn,
+  takeOverBox,
 } from "./fly.ts";
 
 const sprite = { name: "ada-shop-factory", org: "personal" };
@@ -71,6 +74,12 @@ const line = args.join(" ");
 if (line === "orgs list --json") console.log('{"personal":"Ada","acme":"Acme"}');
 if (line === "sprites --help") console.log("automations");
 if (line.includes("start factory-poll") && fs.existsSync(${JSON.stringify(join(dir, "broken"))})) process.exit(1);
+if (line.startsWith("config show --app good")) console.log('{"env":{"GITHUB_REPO":"ada/old"},"primary_region":"yyz"}');
+if (line.startsWith("config show --app other")) console.log('{"env":{}}');
+if (line.startsWith("secrets list")) console.log("GITHUB_APP_ID GITHUB_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY ANTHROPIC_API_KEY" + (line.includes("keyless") ? "" : " OPENAI_API_KEY"));
+if (line.startsWith("config show --app keyless")) console.log('{"env":{"GITHUB_REPO":"ada/old"}}');
+if (line.includes("automations list") && fs.existsSync(${JSON.stringify(join(dir, "polls"))})) console.log("factory-poll");
+if (line.includes("sudo cat")) { console.log("Environment=BROKER_URL=https://good.fly.dev"); process.exit(1); }
 if (line.includes("journalctl")) console.log("the broker said 401");
 `,
     );
@@ -141,15 +150,44 @@ if (line.includes("journalctl")) console.log("the broker said 401");
       "bash /opt/tx-factory/node_modules/@tx-factory/orchestrator/sprite/install-factory.sh",
       "sudo systemctl start factory-poll.service",
       "sudo tee /etc/tx-factory/env",
+      "sprites automations list --org personal --sprite ada-shop-factory",
       "sudo systemctl start factory-poll.service",
     ]);
     expect(all.at(0)?.input).toContain(tokens.orchestrator);
     expect(JSON.stringify(all.map((c) => c.args))).not.toContain(tokens.agent);
-    expect(all.at(-2)?.input).toBe("FACTORY_MODE=ship\n");
+    expect(all.at(-3)?.input).toBe("FACTORY_MODE=ship\n");
     expect(all.at(-1)?.args).toContain("*/5 * * * *");
     for (const script of ["connect-broker.sh", "bootstrap.sh"]) {
       expect(existsSync(flyFile(script))).toBe(true);
     }
+  });
+
+  it("reads what a broker serves, and refuses an app that is not one", () => {
+    expect(brokerSettings("good")).toEqual({ repo: "ada/old", region: "yyz" });
+    expect(() => brokerSettings("other")).toThrow("not a tx-factory broker");
+    expect(() => brokerSettings("keyless")).toThrow("no OPENAI_API_KEY secret");
+  });
+
+  it("knows a box by the broker in its files, even when one is missing", () => {
+    expect(pairedWith(sprite, "https://good.fly.dev")).toBe(true);
+    expect(pairedWith(sprite, "https://go.fly.dev")).toBe(false);
+  });
+
+  it("takes over a box: checkpoint first, its tokens kept, one automation", async () => {
+    await writeFile(join(dir, "polls"), "");
+    takeOverBox(sprite, "https://github.com/ada/shop");
+    setUpBox(sprite, {
+      repoUrl: "https://github.com/ada/shop",
+      brokerUrl: "https://good.fly.dev",
+      tokens: undefined,
+      onStep: () => undefined,
+    });
+    switchOn(sprite);
+    const lines = (await calls()).map((c) => c.args.join(" "));
+    expect(lines[0]).toContain("checkpoint create");
+    expect(lines[1]).toContain("set-aside.sh https://github.com/ada/shop.git");
+    expect(lines[2]).toContain("https://good.fly.dev --keep-tokens");
+    expect(lines.join("\n")).not.toContain("automations create");
   });
 
   it("shows the poll's log when the smoke test fails", async () => {

@@ -30,6 +30,23 @@ for you to merge (autonomy `review`). A new project has no app yet: add it on
 a `spec/<topic>` branch first, because an app's config files are locked for
 the factory.
 
+## Using a box and broker you already have
+
+At "Broker and box", choose **Use ones I already have** and give the names of
+the broker's Fly app and the Sprite. They serve one project at a time, so the
+CLI moves them to the new one:
+
+- it takes a checkpoint of the box, stops the old project's factory, and
+  moves its checkout and task list to `~/parked/<owner>--<name>` on the box;
+- it deploys the broker again for the new repo. The model keys and the GitHub
+  App stay, so you only give that app access to the new repo.
+
+Nothing of the old project is deleted, and its repo is not changed. Both repos
+must belong to the same GitHub account. To go back to the old project, restore
+the checkpoint and deploy the broker again with its `GITHUB_REPO`; the CLI
+prints both at the end. A checkpoint brings back the whole box, so take one
+first if the new project has work you want to keep.
+
 ## What you need
 
 - Node 22.22+, 24.11+ or 26+, pnpm, git, and `gh` signed in with the scopes

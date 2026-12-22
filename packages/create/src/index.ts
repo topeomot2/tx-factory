@@ -7,8 +7,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as p from "@clack/prompts";
-import { createApp, installationId } from "./apps.ts";
+import { type CreatedApp, createApp, installationId } from "./apps.ts";
 import {
+  type BrokerTokens,
+  brokerSettings,
   brokerStatus,
   deployBroker,
   fly,
@@ -17,15 +19,18 @@ import {
   flyOrgs,
   flyProblem,
   newTokens,
+  pairedWith,
   secretLines,
   setBrokerSecrets,
   setUpBox,
   smokeTest,
   switchOn,
+  takeOverBox,
   tokenLines,
 } from "./fly.ts";
 import {
   LABELS,
+  builderOf,
   appName,
   nodeProblem,
   projectNameProblem,
@@ -74,12 +79,21 @@ function run(command: string, args: string[], cwd: string, env = {}): void {
 /** What this run made on GitHub and on disk, for the clean-up note. */
 const made: string[] = [];
 
+/** What this run changed on a box and broker that were there before. */
+const changed: string[] = [];
+
 function stop(message: string): never {
+  const list = (title: string, lines: string[]) =>
+    lines.length === 0
+      ? ""
+      : `\n\n${title}\n${lines.map((line) => `  - ${line}`).join("\n")}`;
   p.cancel(
-    made.length === 0
-      ? message
-      : `${message}\n\nThis run already made these. Delete them before running it again:\n` +
-          made.map((m) => `  - ${m}`).join("\n"),
+    message +
+      list(
+        "This run already made these. Delete them before running it again:",
+        made,
+      ) +
+      list("It also changed what you already had:", changed),
   );
   process.exit(1);
 }
@@ -102,6 +116,65 @@ function answer<T>(value: T): Exclude<T, symbol> {
 
 async function wait(ms: number): Promise<void> {
   await new Promise((done) => setTimeout(done, ms));
+}
+
+interface Existing {
+  brokerApp: string;
+  spriteName: string;
+  /** The repo they serve now. */
+  oldRepo: string;
+  region: string;
+  builderSlug: string;
+}
+
+/** Asks for a broker and box that exist, and checks both can be taken over. */
+async function askExisting(org: string, owner: string): Promise<Existing> {
+  const brokerApp = answer(
+    await p.text({
+      message: "The broker's Fly app (fly apps list)",
+      validate: (v) => flyNameProblem(v ?? ""),
+    }),
+  );
+  const spriteName = answer(
+    await p.text({
+      message: "The box's Sprite (fly sprites list)",
+      validate: (v) => flyNameProblem(v ?? ""),
+    }),
+  );
+  const broker = brokerSettings(brokerApp);
+  fly(["sprites", "info", "--org", org, "--sprite", spriteName]);
+  // The broker's GitHub App is private, so only its own account can install it.
+  if (broker.repo.split("/")[0]?.toLowerCase() !== owner.toLowerCase()) {
+    stop(
+      `${brokerApp} serves ${broker.repo}. Its GitHub App can only reach repos of that account, not ${owner}'s.`,
+    );
+  }
+  const builderSlug =
+    builderOf(tryApi("GET", `/repos/${broker.repo}/contents/factory.json`)) ??
+    answer(
+      await p.text({
+        message: `The slug of the GitHub App ${brokerApp} acts as (github.com/apps/<slug>)`,
+        validate: (v) =>
+          /^[a-z0-9-]+$/.test(v ?? "") ? undefined : "Such as my-app-builder",
+      }),
+    );
+  p.note(
+    `${brokerApp} and ${spriteName} serve ${broker.repo} now. Its factory stops\n` +
+      "until you point them back. This run takes a checkpoint of the box, moves\n" +
+      "that project's checkout and task list to ~/parked on it, and deploys the\n" +
+      "broker again for the new repo. The model keys and the GitHub App stay.",
+    "Taking them over",
+  );
+  if (!answer(await p.confirm({ message: "Go on?" }))) {
+    stop("Stopped. Nothing was changed.");
+  }
+  return {
+    brokerApp,
+    spriteName,
+    oldRepo: broker.repo,
+    region: broker.region,
+    builderSlug,
+  };
 }
 
 p.intro(`@tx-factory/create ${version}${dryRun ? " (dry run)" : ""}`);
@@ -235,13 +308,15 @@ const repo = `${owner}/${name}`;
 const repoUrl = `https://github.com/${repo}`;
 const dir = resolve(name);
 
-const builderName = appName(owner, name);
+let builderName = appName(owner, name);
 const factoryVersion =
   pinAt === -1 ? version : (process.argv[pinAt + 1] ?? version);
 
 // Fly: which organization pays, and where the broker runs.
 let flyOrg = "";
 let region = "iad";
+/** The broker and box this project takes over, when it gets no new ones. */
+let reuse: Existing | undefined;
 if (!dryRun) {
   const choices = flyOrgs();
   flyOrg =
@@ -256,6 +331,26 @@ if (!dryRun) {
             })),
           }),
         );
+  const setup = answer(
+    await p.select({
+      message: "Broker and box",
+      options: [
+        { value: "new", label: "Create new ones for this project" },
+        {
+          value: "existing",
+          label: "Use ones I already have",
+          hint: "their current project's factory stops",
+        },
+      ],
+      initialValue: "new",
+    }),
+  );
+  if (setup === "existing") {
+    reuse = await askExisting(flyOrg, owner);
+    builderName = reuse.builderSlug;
+  }
+}
+if (!dryRun && reuse === undefined) {
   region = answer(
     await p.text({
       message: "Fly.io region for the broker (fly platform regions lists them)",
@@ -290,7 +385,10 @@ if (!dryRun) {
       );
     }
   }
-  if (tryApi("GET", `/apps/${builderName}`) !== undefined) {
+  if (
+    reuse === undefined &&
+    tryApi("GET", `/apps/${builderName}`) !== undefined
+  ) {
     problems.push(
       `A GitHub App named ${builderName} already exists (app names are unique on GitHub). ` +
         `If it's left from an earlier run, delete it at https://github.com/settings/apps/${builderName}/advanced.`,
@@ -381,53 +479,67 @@ made.push(
   `the repo: ${repoUrl}/settings (Danger Zone, Delete this repository)`,
 );
 
-// 5. The builder app, from a manifest, then installed on the repo
-p.note(
-  "GitHub will show a prefilled page for the builder app, which the factory\n" +
-    "acts as. Check it and click Create GitHub App. The ID and key come back\n" +
-    "here and go to the broker; you never copy them.",
-  "builder app",
-);
-const builder = await createApp({
-  owner,
-  isOrg,
-  name: builderName,
-  repoUrl,
-  onUrl: (url, opened) => {
-    p.log.info(opened ? `Opened ${url}` : `Open this in your browser: ${url}`);
-  },
-});
-made.push(
-  `the builder app: ${
-    isOrg
-      ? `https://github.com/organizations/${owner}/settings/apps/${builder.slug}/advanced`
-      : `https://github.com/settings/apps/${builder.slug}/advanced`
-  } (Delete GitHub App)`,
-);
-const installUrl = `https://github.com/apps/${builder.slug}/installations/new`;
-p.log.info(
-  `${openBrowser(installUrl) ? "Opened" : "Open"} ${installUrl}\nChoose only ${repo} and click Install.`,
-);
-s.start(`Waiting for ${builder.slug} to be installed on ${repo}`);
+// 5. The builder app: from a manifest, then installed on the repo
+let builder: CreatedApp | undefined;
 let installation: number | undefined;
-while (installation === undefined) {
-  try {
-    installation = await installationId(builder, repo);
-  } catch (error) {
-    // A network blip or a GitHub error: say so and keep waiting.
-    s.message(
-      `Still waiting for ${builder.slug} (${String(error).slice(0, 120)})`,
-    );
+if (reuse === undefined) {
+  p.note(
+    "GitHub will show a prefilled page for the builder app, which the factory\n" +
+      "acts as. Check it and click Create GitHub App. The ID and key come back\n" +
+      "here and go to the broker; you never copy them.",
+    "builder app",
+  );
+  builder = await createApp({
+    owner,
+    isOrg,
+    name: builderName,
+    repoUrl,
+    onUrl: (url, opened) => {
+      p.log.info(
+        opened ? `Opened ${url}` : `Open this in your browser: ${url}`,
+      );
+    },
+  });
+  made.push(
+    `the builder app: ${
+      isOrg
+        ? `https://github.com/organizations/${owner}/settings/apps/${builder.slug}/advanced`
+        : `https://github.com/settings/apps/${builder.slug}/advanced`
+    } (Delete GitHub App)`,
+  );
+  const installUrl = `https://github.com/apps/${builder.slug}/installations/new`;
+  p.log.info(
+    `${openBrowser(installUrl) ? "Opened" : "Open"} ${installUrl}\nChoose only ${repo} and click Install.`,
+  );
+  s.start(`Waiting for ${builder.slug} to be installed on ${repo}`);
+  while (installation === undefined) {
+    try {
+      installation = await installationId(builder, repo);
+    } catch (error) {
+      // A network blip or a GitHub error: say so and keep waiting.
+      s.message(
+        `Still waiting for ${builder.slug} (${String(error).slice(0, 120)})`,
+      );
+    }
+    if (installation === undefined) {
+      await wait(5000);
+    }
   }
-  if (installation === undefined) {
-    await wait(5000);
-  }
-}
-s.stop(`${builder.slug} installed`);
+  s.stop(`${builder.slug} installed`);
 
-// factory.json, AGENTS.md and the docs name the app by its final slug.
-if (builder.slug !== builderName) {
-  await replaceInProject(dir, builderName, builder.slug);
+  // factory.json, AGENTS.md and the docs name the app by its final slug.
+  if (builder.slug !== builderName) {
+    await replaceInProject(dir, builderName, builder.slug);
+    builderName = builder.slug;
+  }
+} else {
+  const url = `https://github.com/apps/${builderName}/installations/new`;
+  p.log.info(
+    `${openBrowser(url) ? "Opened" : "Open"} ${url}\nAdd ${repo} to the repositories ${builderName} can access, next to the ones it has, and click Save.`,
+  );
+  while (!answer(await p.confirm({ message: `Did you add ${repo}?` }))) {
+    p.log.info("The factory can't reach the repo until you do.");
+  }
 }
 
 s.start("Committing and pushing main");
@@ -457,102 +569,115 @@ run(
 );
 s.stop("main pushed");
 
-// 6. The broker, as its own Fly app: it alone holds the keys
-const tokens = newTokens();
-let brokerApp = flyName(owner, name, "broker");
-for (;;) {
-  try {
-    fly(["apps", "create", brokerApp, "--org", flyOrg]);
-    break;
-  } catch (error) {
-    // App names are unique across Fly, so the first choice may be taken.
-    p.log.warn(error instanceof Error ? error.message : String(error));
-    brokerApp = answer(
-      await p.text({
-        message: "Another name for the broker's Fly app",
-        initialValue: `${brokerApp}-2`,
-        validate: (v) => flyNameProblem(v ?? ""),
-      }),
-    );
-  }
-}
-made.push(`the broker: fly apps destroy ${brokerApp}`);
-const brokerUrl = `https://${brokerApp}.fly.dev`;
-
-p.note(
-  "The planner and implementer run Claude; the critic and reviewer run an\n" +
-    "OpenAI model, so a different vendor checks the work. Use an Anthropic API\n" +
-    "key (console.anthropic.com), not a Claude Code token. The keys go straight\n" +
-    "to the broker's Fly secrets; the box never sees them.",
-  "Model keys",
-);
-const required = (value: string | undefined) =>
-  value === undefined || value.trim() === "" ? "This key is needed" : undefined;
-const askAnthropic = async () =>
-  answer(
-    await p.password({ message: "Anthropic API key", validate: required }),
-  );
-const askOpenai = async () =>
-  answer(await p.password({ message: "OpenAI API key", validate: required }));
-let keys = {
-  ANTHROPIC_API_KEY: await askAnthropic(),
-  OPENAI_API_KEY: await askOpenai(),
-};
-setBrokerSecrets(
-  brokerApp,
-  tokenLines(tokens) +
-    secretLines({
-      GITHUB_APP_ID: String(builder.id),
-      GITHUB_INSTALLATION_ID: String(installation),
-      GITHUB_APP_PRIVATE_KEY: builder.pem,
-    }),
-);
-for (;;) {
-  setBrokerSecrets(brokerApp, secretLines(keys));
-  p.log.step(`Deploying the broker to ${brokerUrl}`);
+// 6. The broker, as its own Fly app: it alone holds the keys. One that was
+// there before moves to this repo in step 8, after the box is set aside.
+let brokerApp = reuse?.brokerApp ?? "";
+let brokerUrl = `https://${brokerApp}.fly.dev`;
+let tokens: BrokerTokens | undefined;
+const deployFor = async (app: string) => {
+  p.log.step(`Deploying the broker to https://${app}.fly.dev`);
   await deployBroker({
-    app: brokerApp,
+    app,
     repo,
     owners: login,
     region,
     version: factoryVersion,
   });
-  s.start("Checking the broker and both keys");
-  let healthy = false;
-  for (let i = 0; i < 60 && !healthy; i++) {
-    healthy = (await brokerStatus(brokerUrl, "/health")) === 200;
-    if (!healthy) {
-      await wait(5000);
+};
+const healthy = async (url: string) => {
+  for (let i = 0; i < 60; i++) {
+    if ((await brokerStatus(url, "/health")) === 200) {
+      return true;
+    }
+    await wait(5000);
+  }
+  return false;
+};
+if (builder !== undefined) {
+  tokens = newTokens();
+  brokerApp = flyName(owner, name, "broker");
+  for (;;) {
+    try {
+      fly(["apps", "create", brokerApp, "--org", flyOrg]);
+      break;
+    } catch (error) {
+      // App names are unique across Fly, so the first choice may be taken.
+      p.log.warn(error instanceof Error ? error.message : String(error));
+      brokerApp = answer(
+        await p.text({
+          message: "Another name for the broker's Fly app",
+          initialValue: `${brokerApp}-2`,
+          validate: (v) => flyNameProblem(v ?? ""),
+        }),
+      );
     }
   }
-  if (!healthy) {
-    s.stop("The broker does not answer");
-    stop(
-      `${brokerUrl}/health did not answer. See: fly logs --app ${brokerApp}`,
+  made.push(`the broker: fly apps destroy ${brokerApp}`);
+  brokerUrl = `https://${brokerApp}.fly.dev`;
+
+  p.note(
+    "The planner and implementer run Claude; the critic and reviewer run an\n" +
+      "OpenAI model, so a different vendor checks the work. Use an Anthropic API\n" +
+      "key (console.anthropic.com), not a Claude Code token. The keys go straight\n" +
+      "to the broker's Fly secrets; the box never sees them.",
+    "Model keys",
+  );
+  const required = (value: string | undefined) =>
+    value === undefined || value.trim() === ""
+      ? "This key is needed"
+      : undefined;
+  const askAnthropic = async () =>
+    answer(
+      await p.password({ message: "Anthropic API key", validate: required }),
     );
-  }
-  const anthropic = await brokerStatus(
-    brokerUrl,
-    "/anthropic/v1/models",
-    tokens.agent,
+  const askOpenai = async () =>
+    answer(await p.password({ message: "OpenAI API key", validate: required }));
+  let keys = {
+    ANTHROPIC_API_KEY: await askAnthropic(),
+    OPENAI_API_KEY: await askOpenai(),
+  };
+  setBrokerSecrets(
+    brokerApp,
+    tokenLines(tokens) +
+      secretLines({
+        GITHUB_APP_ID: String(builder.id),
+        GITHUB_INSTALLATION_ID: String(installation),
+        GITHUB_APP_PRIVATE_KEY: builder.pem,
+      }),
   );
-  const openai = await brokerStatus(
-    brokerUrl,
-    "/openai/v1/models",
-    tokens.agent,
-  );
-  if (anthropic === 200 && openai === 200) {
-    s.stop("The broker is up and both keys work");
-    break;
-  }
-  s.stop("A key did not work");
-  if (anthropic !== 200) {
-    p.log.warn(`Anthropic answered ${String(anthropic ?? "nothing")}.`);
-    keys = { ...keys, ANTHROPIC_API_KEY: await askAnthropic() };
-  }
-  if (openai !== 200) {
-    p.log.warn(`OpenAI answered ${String(openai ?? "nothing")}.`);
-    keys = { ...keys, OPENAI_API_KEY: await askOpenai() };
+  for (;;) {
+    setBrokerSecrets(brokerApp, secretLines(keys));
+    await deployFor(brokerApp);
+    s.start("Checking the broker and both keys");
+    if (!(await healthy(brokerUrl))) {
+      s.stop("The broker does not answer");
+      stop(
+        `${brokerUrl}/health did not answer. See: fly logs --app ${brokerApp}`,
+      );
+    }
+    const anthropic = await brokerStatus(
+      brokerUrl,
+      "/anthropic/v1/models",
+      tokens.agent,
+    );
+    const openai = await brokerStatus(
+      brokerUrl,
+      "/openai/v1/models",
+      tokens.agent,
+    );
+    if (anthropic === 200 && openai === 200) {
+      s.stop("The broker is up and both keys work");
+      break;
+    }
+    s.stop("A key did not work");
+    if (anthropic !== 200) {
+      p.log.warn(`Anthropic answered ${String(anthropic ?? "nothing")}.`);
+      keys = { ...keys, ANTHROPIC_API_KEY: await askAnthropic() };
+    }
+    if (openai !== 200) {
+      p.log.warn(`OpenAI answered ${String(openai ?? "nothing")}.`);
+      keys = { ...keys, OPENAI_API_KEY: await askOpenai() };
+    }
   }
 }
 
@@ -586,12 +711,49 @@ if (rulesetError !== "") {
 }
 
 // 8. The box: a Sprite that runs the factory
-const sprite = { name: flyName(owner, name, "factory"), org: flyOrg };
-p.log.step(`Creating the box ${sprite.name} (a few minutes)`);
-fly(["sprites", "create", sprite.name, "--org", sprite.org, "--skip-console"]);
-made.push(
-  `the box: fly sprites destroy --org ${sprite.org} --sprite ${sprite.name}`,
-);
+const sprite = {
+  name: reuse?.spriteName ?? flyName(owner, name, "factory"),
+  org: flyOrg,
+};
+if (reuse === undefined) {
+  p.log.step(`Creating the box ${sprite.name} (a few minutes)`);
+  fly([
+    "sprites",
+    "create",
+    sprite.name,
+    "--org",
+    sprite.org,
+    "--skip-console",
+  ]);
+  made.push(
+    `the box: fly sprites destroy --org ${sprite.org} --sprite ${sprite.name}`,
+  );
+} else {
+  const paired = pairedWith(sprite, brokerUrl);
+  s.start(
+    `Taking a checkpoint of ${sprite.name} and setting its project aside`,
+  );
+  changed.push(
+    `the box ${sprite.name} no longer runs ${reuse.oldRepo}. To go back: fly sprites checkpoint list --org ${sprite.org} --sprite ${sprite.name}, then fly sprites restore --org ${sprite.org} --sprite ${sprite.name} <version>`,
+  );
+  takeOverBox(sprite, repoUrl);
+  s.stop(`${sprite.name} is free for ${repo}`);
+  if (!paired) {
+    // The box has another broker's tokens, or none: give both sides new ones.
+    tokens = newTokens();
+    setBrokerSecrets(brokerApp, tokenLines(tokens));
+  }
+  changed.push(
+    `the broker ${brokerApp} serves ${repo} now. To go back, deploy it again with GITHUB_REPO = "${reuse.oldRepo}"${paired ? "" : ", and give the old box the broker's new tokens"}`,
+  );
+  region = reuse.region;
+  await deployFor(brokerApp);
+  if (!(await healthy(brokerUrl))) {
+    stop(
+      `${brokerUrl}/health did not answer. See: fly logs --app ${brokerApp}`,
+    );
+  }
+}
 setUpBox(sprite, {
   repoUrl,
   brokerUrl,
@@ -600,12 +762,24 @@ setUpBox(sprite, {
     p.log.step(step);
   },
 });
-s.start("Smoke test: the box reads the repo's issues through the broker");
-try {
-  smokeTest(sprite);
-} catch (error) {
-  s.stop("The smoke test did not pass");
-  stop(error instanceof Error ? error.message : String(error));
+for (;;) {
+  s.start("Smoke test: the box reads the repo's issues through the broker");
+  try {
+    smokeTest(sprite);
+    break;
+  } catch (error) {
+    s.stop("The smoke test did not pass");
+    const message = error instanceof Error ? error.message : String(error);
+    if (reuse === undefined) {
+      stop(message);
+    }
+    p.log.warn(
+      `${message}\nOne cause: the GitHub App ${builderName} can't reach ${repo} yet.`,
+    );
+    if (!answer(await p.confirm({ message: "Try again?" }))) {
+      stop("Stopped. The factory is not on.");
+    }
+  }
 }
 switchOn(sprite);
 s.stop("Smoke test passed; the factory is on and polls every 5 minutes");
@@ -630,7 +804,7 @@ p.note(
   [
     `Repo:        ${repoUrl}`,
     `First spec:  ${issue.html_url}`,
-    `App:         https://github.com/apps/${builder.slug}`,
+    `App:         https://github.com/apps/${builderName}`,
     `Broker:      ${brokerUrl} (fly logs --app ${brokerApp})`,
     `Box:         fly sprites console --org ${sprite.org} --sprite ${sprite.name}`,
     "",
@@ -641,4 +815,7 @@ p.note(
   ].join("\n"),
   "Done",
 );
+if (changed.length > 0) {
+  p.note(changed.map((line) => `- ${line}`).join("\n"), "Going back later");
+}
 p.outro(`cd ${name}`);
