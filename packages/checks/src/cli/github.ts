@@ -36,15 +36,6 @@ export function factory(): unknown {
   return JSON.parse(readText("factory.json"));
 }
 
-/** A list of strings from factory.json, such as merge.checks. */
-export function factoryList(...keys: string[]): string[] {
-  let value = factory();
-  for (const key of keys) value = prop(value, key);
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
-}
-
 /**
  * A number from factory.json, such as review.maxReworks, or the fallback
  * when it is not set. A value that is set but is not a number is an error,
@@ -58,21 +49,6 @@ export function factoryNumber(fallback: number, ...keys: string[]): number {
     throw new Error(`factory.json ${keys.join(".")} must be a number`);
   }
   return value;
-}
-
-/** An agent's login from factory.json "agents". */
-export function agent(name: "builder" | "reviewer"): string {
-  return str(prop(factory(), "agents"), name);
-}
-
-/** The PR number given as the first argument. */
-export function prArgument(): number {
-  const pr = Number(process.argv[2]);
-  if (!Number.isInteger(pr) || pr <= 0) {
-    console.error("Usage: <command> <pr number>");
-    process.exit(2);
-  }
-  return pr;
 }
 
 /** A PR's reviews, oldest first. */

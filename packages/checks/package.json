@@ -21,7 +21,7 @@
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
-  "description": "The tx-factory rules as scripts: locks, red proof, spec IDs, spec lint, owner review, merge decision, git and agent hooks",
+  "description": "The tx-factory rules as scripts: locks by role, spec IDs, spec lint, owner review, mutation floor, git and agent hooks",
   "license": "MIT",
   "repository": {
     "type": "git",

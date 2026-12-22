@@ -1,76 +1,79 @@
-// Implementation work may not change locked paths (factory.json "locked"),
-// and may only fill in fill-only paths (factory.json "fill": test files and
-// shared fakes): turn todos into tests and add lines, never change or
-// remove a line that was there. Run in CI on pull requests: pnpm check:locks
+// Each kind of work changes only what its role may (factory.json "locked"):
+// rule work (spec/<topic>) anything; a factory task (task/<issue>) never
+// the rules, and specs and contracts only before its approval commit; any
+// other branch neither. Run in CI on pull requests: pnpm check:locks
 import {
-  fillOnlyFiles,
-  fillProblems,
+  APPROVAL_COMMIT,
+  type Locks,
   lockViolations,
   workKind,
 } from "../locks.ts";
-import {
-  baseRef,
-  changedFiles,
-  git,
-  headBranch,
-  readText,
-  report,
-} from "./shared.ts";
+import { baseRef, changedFiles, git, headBranch, report } from "./shared.ts";
+import { manifestLocks } from "./hooks/context.ts";
 
-interface Manifest {
-  locked: { hard: string[]; light: string[] };
-  fill: string[];
-}
-
-const manifest = JSON.parse(readText("factory.json")) as Manifest;
 const branch = headBranch();
 const kind = workKind(branch);
+const locks: Locks = manifestLocks();
 const changed = changedFiles();
-const deleted = new Set(changedFiles("D"));
-const fill =
-  kind === "impl"
-    ? fillOnlyFiles({
-        changedFiles: changed,
-        fill: manifest.fill,
-        hard: manifest.locked.hard,
-      })
-    : [];
+
+/** Lines of git output, without the empty ones. */
+const lines = (...args: string[]) =>
+  git(...args)
+    .split("\n")
+    .filter((line) => line !== "");
+
+/**
+ * The files this branch's own commits changed after its last approval
+ * commit; every changed file when it has none. Commits main brought in
+ * (CI checks out the PR merged into main) are left out.
+ */
+function changedSinceApproval(): string[] {
+  const approval = lines(
+    "log",
+    "--no-merges",
+    "--format=%H %s",
+    `${baseRef()}..HEAD`,
+  ).find((line) => APPROVAL_COMMIT.test(line.slice(line.indexOf(" ") + 1)));
+  if (approval === undefined) {
+    return changed;
+  }
+  const sha = approval.slice(0, approval.indexOf(" "));
+  return [
+    ...new Set(
+      lines(
+        "log",
+        "--no-merges",
+        "--name-only",
+        "--format=",
+        `${sha}..HEAD`,
+        "--not",
+        baseRef(),
+      ),
+    ),
+  ];
+}
 
 const violations = lockViolations({
   kind,
-  changedFiles: changed.filter((file) => !fill.includes(file)),
-  locked: [...manifest.locked.hard, ...manifest.locked.light],
+  changedFiles: changed,
+  sinceApproval: kind === "task" ? changedSinceApproval() : [],
+  locks,
 });
 
-function atBase(file: string): string {
-  try {
-    return git("show", `${baseRef()}:${file}`);
-  } catch {
-    return ""; // New file: every line is added.
-  }
-}
-
-const fillViolations = fill.flatMap((file) =>
-  fillProblems(
-    atBase(file),
-    deleted.has(file) ? undefined : readText(file),
-  ).map((problem) => `${file}: ${problem}`),
-);
-
-// A branch named neither spec/ nor impl/ (a person's or a chat agent's)
-// counts as implementation work. Say so, and how to fix it, since that is
-// almost always a rule or spec change on the wrong branch name.
-const title = branch.startsWith("impl/")
-  ? `Branch "${branch}" is implementation work but changes locked files, or ` +
-    "changes test lines other than todos. Raise a change request instead, " +
-    "or do this on a spec/ branch."
-  : `Branch "${branch}" is not named spec/<topic> or impl/<topic>, so it ` +
-    "counts as implementation work, which may not change locked files. " +
-    "Rule, spec and factory changes go on a spec/<topic> branch: run " +
-    "`git branch -m spec/<topic>`, push that branch and open the PR from it.";
+const title = {
+  rules: "",
+  task:
+    `Task branch "${branch}" changes the rules or checks, or changes specs ` +
+    "or contracts after its approval commit. The planner may change specs " +
+    "and contracts; nobody on a task changes the rules.",
+  other:
+    `Branch "${branch}" changes locked files. Rule, check, spec and ` +
+    "contract changes go on a spec/<topic> branch: run " +
+    "`git branch -m spec/<topic>`, push that branch and open the PR from it.",
+}[kind];
 
 report(
   title,
-  [...violations, ...fillViolations],
+  violations,
   `Branch "${branch}" (${kind} work) respects the locks`,
 );

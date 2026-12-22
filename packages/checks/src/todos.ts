@@ -61,10 +61,8 @@ export function idsToProve(
 }
 
 /**
- * Todos may stay only on a spec PR that is still a draft: planning has
- * written the behaviours, and implementation has not filled them yet. They
- * block everything else: implementation PRs, a spec PR marked ready, and
- * `main`.
+ * Todos may stay only on a rule PR (`spec/`) that is still a draft. They
+ * block everything else: a task's PR, a PR marked ready, and `main`.
  */
 export function todosAllowed({
   kind,
@@ -73,5 +71,5 @@ export function todosAllowed({
   kind: WorkKind;
   draft: boolean;
 }): boolean {
-  return kind === "spec" && draft;
+  return kind === "rules" && draft;
 }

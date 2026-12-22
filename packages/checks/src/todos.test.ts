@@ -59,12 +59,13 @@ describe("todos", () => {
   });
 
   it.each([
-    ["spec", true, true],
-    ["spec", false, false],
-    ["impl", true, false],
-    ["impl", false, false],
+    ["rules", true, true],
+    ["rules", false, false],
+    ["task", true, false],
+    ["other", true, false],
+    ["other", false, false],
   ] as const)(
-    "CHK-20: %s work, draft %s: todos allowed is %s",
+    "CHK-83: %s work, draft %s: todos allowed is %s",
     (kind, draft, allowed) => {
       expect(todosAllowed({ kind, draft })).toBe(allowed);
     },

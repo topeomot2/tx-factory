@@ -28,29 +28,19 @@ Everything a caller must know to use this module. Tests use only this.
 | `idsFromTestSource`       | function | IDs that test names start with in one test file                            |
 | `idFromTitle`             | function | The ID a test title starts with                                            |
 | `compareIds`              | function | Approved IDs with no test; test IDs with no approved requirement           |
-| `workKind`                | function | `spec/...` branches are spec work; all others implementation               |
+| `workKind`                | function | `spec/` is rule work, `task/<issue>` a factory task, all else other        |
+| `lockedFor`               | function | Whether a role may not change a file                                       |
 | `lockViolations`          | function | Changed files a kind of work may not touch                                 |
-| `fillOnlyFiles`           | function | Changed files implementation may fill in but not rewrite                   |
-| `fillProblems`            | function | Lines of a fill-only file that were changed or removed                     |
-| `classifyFailure`         | function | Why a test failed: assertion, NotImplemented, or other                     |
-| `redProblems`             | function | New requirement tests that do not fail for the right reason                |
-| `filesToRestore`          | function | Unlocked files to put back as they were at the proof's commit              |
-| `redTestFiles`            | function | Test files RED judges, and the ones it skips                               |
-| `proofPath`               | function | Where a branch keeps its red proof                                         |
-| `parseProof`              | function | Reads a red proof, or says what is wrong with it                           |
-| `unprovenIds`             | function | IDs that need a red proof but are not in the proof                         |
 | `testIds`                 | function | IDs a test file names, split into real tests and todos                     |
 | `todoTitles`              | function | Full titles of the todo tests in one test file                             |
 | `idsToProve`              | function | IDs a test file turned from todo (or nothing) into a real test             |
-| `todosAllowed`            | function | Todos may stay only on a draft spec PR                                     |
-| `baseFor`                 | function | The branch a branch's work is compared with                                |
+| `todosAllowed`            | function | Todos may stay only on a draft rule PR                                     |
 | `editProblems`            | function | Why a change to one file breaks the rules for a branch                     |
 | `approvalProblems`        | function | Whether a spec change approves it, which only the owner does               |
 | `shellWriteTargets`       | function | Files a shell command writes, moves or removes                             |
 | `commandProblems`         | function | Commands that skip the hooks or approve for the owner                      |
-| `prProblems`              | function | Whether a pull request has the shape "Branches" asks for                   |
-| `commitProblems`          | function | Whether a commit keeps the red proof's order                               |
-| `messageProblems`         | function | Whether a commit message names the requirements it turns green             |
+| `prProblems`              | function | Whether a pull request goes into main                                      |
+| `commitProblems`          | function | Whether a commit is on main, which nobody commits to                       |
 | `doneSteps`               | function | The checks "done means" runs on a branch                                   |
 | `issueApproval`           | function | Whether an approver gave a spec issue the `approved` label                 |
 | `specIssue`               | function | The spec issue a spec's front matter names (`issue: 12`)                   |
@@ -74,56 +64,40 @@ Everything a caller must know to use this module. Tests use only this.
 | `labelMatch`              | function | The `label` match when the PR or its issue has `owner-review`              |
 | `ownerReviewComment`      | function | The comment that lists each matched rule                                   |
 | `mutationTargets`         | function | Changed files each package's Stryker config mutates                        |
-| `factoryPr`               | function | Whether a PR is the builder's impl or spec PR, or why not                  |
-| `mergeAction`             | function | Whether the merge workflow merges a PR now, waits, or skips it             |
 | `ownerApproved`           | function | Whether an approver approved a PR's head commit                            |
 | `ownerReviewVerdict`      | function | Whether Owner review passes, or what it waits for                          |
-| `agentReviewOnMain`       | function | The Agent review a PR into main gets, if any                               |
 | `mutationScore`           | function | The share of covered mutants a Stryker report killed                       |
 | `mutationFloorProblems`   | function | Packages whose score on changed files is below the floor                   |
 | `digestBody`              | function | The weekly digest of PRs merged without an approver                        |
 
-CLIs, run from the repo root: `pnpm check:spec-ids`, `pnpm check:locks`,
-`pnpm check:todos`, `pnpm check:red`, and `pnpm red:record`, which writes
-the red proof that `pnpm check:red` checks.
+CLIs, run from the repo root: `pnpm check:spec-ids`, `pnpm check:locks`
+and `pnpm check:todos`.
 
 Hooks, which check the same rules before work reaches CI:
 `pnpm hooks:check-edit <file>...` (`--stdin` for proposed content),
-`pnpm hooks:check-commit`, `pnpm hooks:check-msg <file>`,
-`pnpm hooks:check-push`, `pnpm hooks:check-pr --base <branch>` and
-`pnpm hooks:done`. `pnpm spec:approved <issue>` says whether a spec issue
-is approved (it reads the issue's events with the GitHub CLI).
-`pnpm check:closes` checks that a PR into main says "Closes #<n>" for
-each spec issue its specs newly name (CI passes the description as
-`PR_BODY`; locally use `--body-file <file>`). `pnpm check:spec-matches-issue`
-checks that a spec PR says what the owner approved: for each spec issue
-its changed specs name, it reads the issue body and comments with the
-GitHub CLI and reports every problem from CHK-44 to CHK-47; on other
-branches it reports nothing. `pnpm spec:lint <issue>` (or `--body-file <file>` for a draft)
-reports every problem from CHK-59 to CHK-64 with a spec issue's shape;
-`--comment` prints the comment from CHK-65 instead.
-`.github/workflows/spec-lint.yml` posts it when a spec issue is opened,
-edited or labelled, and `approval.yml` stops before recording an approval
-while it fails. `pnpm spec:record <issue>` prints the
-approval record that `.github/workflows/approval.yml` posts as the
-builder app. `lefthook.yml` runs them as git hooks; `.claude/settings.json`
-runs them through `src/cli/hooks/claude.ts` as Claude Code hooks.
-`doneSteps` takes an optional stage, `all` (the default) or `tests`; the
-hooks read it from `FACTORY_STAGE`, which only the build workflow sets.
-`pnpm check:owner-review` lists the `ownerReview` rules a PR matches
-(CHK-48 to CHK-55) and writes `reports/owner-review.md` and `.json`; it
-fails only when the rules are not valid. Given the PR's author and head
-commit, it also reads the PR's reviews and writes whether Owner review
-passes (CHK-70, CHK-71); `owner-review.yml` fails while it does not.
-`pnpm mutation:targets` prints the changed files to mutate, per package
-(CHK-56). `pnpm mutation:floor <package>...` reads each package's Stryker
-report, prints the scores as a Markdown table and fails when one is below
-the floor (CHK-73). `pnpm merge:decide <pr>` prints what the merge
-workflow does with a PR: merge it at its head commit, wait (and why), or
-skip it (CHK-66 to CHK-69). `pnpm review:main <pr>` prints the Agent
-review a PR into main gets, or nothing (CHK-72). `pnpm factory:digest`
-prints the title and body of the weekly digest issue, or nothing when
-every PR merged in the last 7 days had an approver (CHK-74).
+`pnpm hooks:check-commit`, `pnpm hooks:check-push`,
+`pnpm hooks:check-pr --base <branch>` and `pnpm hooks:done`.
+`pnpm spec:approved <issue>` says whether a spec issue is approved (it
+reads the issue's events with the GitHub CLI). `pnpm spec:lint <issue>`
+(or `--body-file <file>` for a draft) reports every problem from CHK-59 to
+CHK-64 with a spec issue's shape; `--comment` prints the comment from
+CHK-65 instead. `.github/workflows/spec-lint.yml` posts it when a spec
+issue is opened, edited or labelled. `lefthook.yml` runs the hooks as git
+hooks; `.claude/settings.json` runs them through `src/cli/hooks/claude.ts`
+as Claude Code hooks. `pnpm check:owner-review` lists the `ownerReview`
+rules a PR matches (CHK-48 to CHK-55) and writes `reports/owner-review.md`
+and `.json`; it fails only when the rules are not valid. Given the PR's
+author and head commit, it also reads the PR's reviews and writes whether
+Owner review passes (CHK-70, CHK-71); `owner-review.yml` fails while it
+does not. `pnpm mutation:targets` prints the changed files to mutate, per
+package (CHK-56). `pnpm mutation:floor <package>...` reads each package's
+Stryker report, prints the scores as a Markdown table and fails when one
+is below the floor (CHK-73). `pnpm factory:digest` prints the title and
+body of the weekly digest issue, or nothing when every PR merged in the
+last 7 days had an approver (CHK-74).
+
+The spec-match and closes functions (CHK-39 to CHK-47) stay for
+`spec:lint` and Owner review; their CLIs retired with v1's spec PRs (#78).
 
 ### Error modes
 
@@ -138,25 +112,19 @@ every PR merged in the last 7 days had an approver (CHK-74).
   requests). Default: the current git branch.
 - `PR_DRAFT`: `true` when the pull request is a draft (set by CI).
   Default: not a draft.
-- `FACTORY_STAGE`: `tests` while the tester agent runs (set by
-  `build.yml`). Default: all of "done".
 - `DIFF_RANGE`, `PR_BODY`, `PR_LABELS`: what `pnpm check:owner-review`
   compares (default `<BASE_REF>...HEAD`), the PR description, and its
   labels, comma-separated (set by `owner-review.yml`).
 - `PR_NUMBER`, `PR_AUTHOR`, `HEAD_SHA`: the PR, who opened it and its
   head commit, for the Owner review verdict (set by `owner-review.yml`).
 - Owner review rules come from `factory.json` (`ownerReview`).
-- The checks a factory PR needs before it merges come from `factory.json`
-  (`merge.checks`), and the mutation floor from `mutation.floor`.
-- The reviewer app, whose Agent review counts, comes from `factory.json`
-  (`agents.reviewer`).
+- The mutation floor comes from `factory.json` (`mutation.floor`).
 - Approvers come from `factory.json` (`approvers`).
 - The builder app, whose comments carry approval records, comes from
   `factory.json` (`agents.builder`).
-- Locked paths come from `factory.json` (`locked.hard` + `locked.light`),
-  fill-only paths from `factory.json` (`fill`).
-- A red proof is `red/<topic>.json`: the commit whose new tests failed,
-  when it was recorded, and how each test failed.
+- Locked paths come from `factory.json` (`locked`): `locked.planner` for
+  every role (the rules and checks), and `locked.implementer` on top for
+  the implementer (specs and contracts, but not contract tests).
 
 ## Examples
 
@@ -178,40 +146,40 @@ every PR merged in the last 7 days had an approver (CHK-74).
 - **Input:** approved `A-1`, `A-2`, `B-1`; tested `A-1`, `B-1`, `C-7`
 - **Expected:** untested `A-2`; unknown `C-7`
 
-### CHK-4: Only spec/ branches are spec work
+### ~~CHK-4: Only spec/ branches are spec work~~
 
 - **Input:** `spec/orders`, `impl/orders`, `main`, `feature/spec/x`
 - **Expected:** `spec`, `impl`, `impl`, `impl`
 
-### CHK-5: Implementation work may not touch locked paths
+### ~~CHK-5: Implementation work may not touch locked paths~~
 
 - **Input:** impl work changing a source file, a test, a spec and a contract
 - **Expected:** the test, the spec and the contract are violations
 
-### CHK-6: Spec work may touch locked paths
+### ~~CHK-6: Spec work may touch locked paths~~
 
 - **Input:** spec work changing a spec
 - **Expected:** no violations
 
-### CHK-7: Classifies failures
+### ~~CHK-7: Classifies failures~~
 
 - **Input:** an `AssertionError`, an `Error: NotImplemented`, a missing
   module, a `TypeError`
 - **Expected:** `assertion`, `not-implemented`, `other`, `other`
 
-### CHK-8: New tests that fail for the right reason pass the RED check
+### ~~CHK-8: New tests that fail for the right reason pass the RED check~~
 
 - **Input:** new IDs `ORD-1`, `ORD-2`, failing with an assertion and with
   NotImplemented
 - **Expected:** no problems
 
-### CHK-9: New tests that pass, fail wrongly or never ran are reported
+### ~~CHK-9: New tests that pass, fail wrongly or never ran are reported~~
 
 - **Input:** new `ORD-1` passes, new `ORD-2` fails on a missing module,
   new `ORD-3` has no result
 - **Expected:** one problem for each, in that order
 
-### CHK-10: Tests for requirements that are not new are ignored
+### ~~CHK-10: Tests for requirements that are not new are ignored~~
 
 - **Input:** new IDs `ORD-2`; `ORD-1` passes, `ORD-2` fails with an
   assertion
@@ -222,7 +190,7 @@ every PR merged in the last 7 days had an approver (CHK-74).
 Retired: RED is now judged at the commit a red proof names (CHK-23 to
 CHK-25), not at the newest commit that changed a test.
 
-### CHK-12: Puts unlocked files back as they were at the proof's commit
+### ~~CHK-12: Puts unlocked files back as they were at the proof's commit~~
 
 - **Input:** changes since the red proof's commit: a source file modified, one
   added, one deleted, a test modified and a module spec modified; locked
@@ -232,7 +200,7 @@ CHK-25), not at the newest commit that changed a test.
 - **Why:** the CLI writes these files for the run and always puts HEAD's
   versions back afterwards.
 
-### CHK-13: Contract and checks tests are not judged by RED
+### ~~CHK-13: Contract and checks tests are not judged by RED~~
 
 - **Input:** changed files: a contract test, a checks test, a unit test, a
   property test, an integration test and a source file
@@ -260,7 +228,7 @@ CHK-25), not at the newest commit that changed a test.
 - **Why:** `pnpm check:spec-ids` uses these, so a test for a draft
   requirement is reported as naming no approved requirement.
 
-### CHK-16: Says when fast-check hid why a property failed
+### ~~CHK-16: Says when fast-check hid why a property failed~~
 
 - **Input:** new `ORD-4` fails with `Property failed after 1 tests` and no
   `Got error:` line
@@ -291,7 +259,7 @@ CHK-25), not at the newest commit that changed a test.
   `SHOP-1`, `SHOP-2`, todo `SHOP-3`; and the same "after" as a new file
 - **Expected:** `SHOP-2`; then `SHOP-1`, `SHOP-2`
 
-### CHK-20: Todos may stay only on a draft spec PR
+### ~~CHK-20: Todos may stay only on a draft spec PR~~
 
 - **Input:** spec and impl work, each as a draft and not
 - **Expected:** allowed only for spec work that is a draft
@@ -299,7 +267,7 @@ CHK-25), not at the newest commit that changed a test.
   filled yet. Marking it ready, or any implementation PR, must leave no
   todo, so no requirement is skipped quietly.
 
-### CHK-21: Test files and fakes are fill-only, unless hard locked
+### ~~CHK-21: Test files and fakes are fill-only, unless hard locked~~
 
 - **Input:** changed: a source file, a unit test, a shared fake, a
   contract test, an E2E test and a Playwright config; fill
@@ -307,7 +275,7 @@ CHK-25), not at the newest commit that changed a test.
   `packages/contracts/**`, `tests/e2e/*`
 - **Expected:** the unit test, the shared fake and the E2E test
 
-### CHK-22: A fill-only file may only gain lines and lose todos
+### ~~CHK-22: A fill-only file may only gain lines and lose todos~~
 
 - **Input:** a test file with a real test, a todo over three lines and a
   `test.fixme`; after: both todos are real tests, an import changed and
@@ -318,7 +286,7 @@ CHK-25), not at the newest commit that changed a test.
 - **Why:** implementation now writes the tests, but only where planning
   left a todo. It may not weaken or remove a test that was already there.
 
-### CHK-23: Each topic keeps its red proof in one place
+### ~~CHK-23: Each topic keeps its red proof in one place~~
 
 - **Input:** `impl/orders`, `spec/orders`, `claude/fix-x`
 - **Expected:** `red/orders.json`, `red/orders.json`,
@@ -326,26 +294,26 @@ CHK-25), not at the newest commit that changed a test.
 - **Why:** the impl branch writes the proof, and the spec branch it merges
   into is checked against the same file.
 
-### CHK-24: Reads a red proof
+### ~~CHK-24: Reads a red proof~~
 
 - **Input:** a proof with a full commit SHA, `recordedAt` and one result;
   then a list, a short commit, no results, a result with no `id`
 - **Expected:** the same proof; then a problem for each
 
-### CHK-25: Lists the requirements a proof does not cover
+### ~~CHK-25: Lists the requirements a proof does not cover~~
 
 - **Input:** a proof for `ORD-1`, `ORD-2`, `ORD-2`; IDs to prove `ORD-3`,
   `ORD-1`, `ORD-2`, `ORD-0`
 - **Expected:** `ORD-0`, `ORD-3`
 
-### CHK-26: Implementation is compared with its spec branch
+### ~~CHK-26: Implementation is compared with its spec branch~~
 
 - **Input:** `impl/orders`, `spec/orders`, `claude/fix-x`, `main`
 - **Expected:** `origin/spec/orders`, then `origin/main` for the rest
 - **Why:** an impl PR merges into `spec/<topic>`, so its fill-only tests
   are compared with what planning wrote there.
 
-### CHK-27: An implementation edit may not touch a locked path, a proved test or an existing test line
+### ~~CHK-27: An implementation edit may not touch a locked path, a proved test or an existing test line~~
 
 - **Input:** on `impl/orders`: a source file; a module spec; a unit test
   the red proof covers; a unit test where a todo becomes a real test; the
@@ -357,7 +325,7 @@ CHK-25), not at the newest commit that changed a test.
 - **Why:** the same rules as `pnpm check:locks` and `pnpm check:red`,
   refused before the edit is made instead of after the PR is opened.
 
-### CHK-28: Spec work may edit anything
+### ~~CHK-28: Spec work may edit anything~~
 
 - **Input:** on `spec/orders`: a module spec, a proved test, a contract
 - **Expected:** no problems
@@ -388,7 +356,7 @@ CHK-25), not at the newest commit that changed a test.
 - **Expected:** a problem for each of the first six; none for the last
   three
 
-### CHK-32: Pull requests have the branch shape
+### ~~CHK-32: Pull requests have the branch shape~~
 
 - **Input:** `spec/orders` into `main`, draft and not; `impl/orders` into
   `spec/orders` and into `main`; `claude/x` into `main` and into
@@ -396,7 +364,7 @@ CHK-25), not at the newest commit that changed a test.
 - **Expected:** problems for the spec PR that is not a draft, the impl PR
   into `main` and `claude/x` into `main`; no problems for the rest
 
-### CHK-33: The red proof is committed on its own, after the tests and before any code
+### ~~CHK-33: The red proof is committed on its own, after the tests and before any code~~
 
 - **Input:** a commit on `main`; on `impl/orders` with no proof yet: tests
   only, the proof only, the proof with a test, a test with source code;
@@ -405,7 +373,7 @@ CHK-25), not at the newest commit that changed a test.
 - **Expected:** problems for `main`, the proof with a test and the code
   before the proof; no problems for the rest
 
-### CHK-34: Each commit after the red proof names the requirements it turns green
+### ~~CHK-34: Each commit after the red proof names the requirements it turns green~~
 
 - **Input:** on `impl/orders` with the proof committed: `ACC-3, ACC-4:
 check the password`, `check the password`, `ACC-3 check`, a merge
@@ -413,7 +381,7 @@ check the password`, `check the password`, `ACC-3 check`, a merge
   `spec/orders`: `add spec`
 - **Expected:** problems for `check the password` and `ACC-3 check` only
 
-### CHK-35: Done runs the checks CI runs on the branch
+### ~~CHK-35: Done runs the checks CI runs on the branch~~
 
 - **Input:** `spec/orders`, `impl/orders`, `main`
 - **Expected:** all three run `check`, `format:check`, `check:spec-ids`
@@ -557,13 +525,13 @@ spec,approved`, `gh pr edit 4 --remove-label approved`, `gh api` POST
 - **Input:** `packages/checks` mutating `src/**/*.ts`, `!src/**/*.test.ts`, `!src/cli/**`, and `apps/web` mutating `src/client.ts`; changed `packages/checks/src/owner-review.ts`, its test, `packages/checks/src/cli/owner-review.ts` and `apps/api/src/app.ts`
 - **Expected:** `packages/checks` with `src/owner-review.ts` only; nothing for `apps/web`
 
-### CHK-57: The tests stage of done runs typecheck and lint instead of check
+### ~~CHK-57: The tests stage of done runs typecheck and lint instead of check~~
 
 - **Input:** `impl/orders` in the `tests` stage; `impl/orders` with no stage
 - **Expected:** `typecheck`, `lint`, `format:check`, `check:spec-ids`, `check:todos`, `check:locks`, `check:red`; the steps CHK-35 gives
 - **Why:** the tester agent stops once the red proof is committed, when the new tests fail on purpose. The build workflow sets the stage (`FACTORY_STAGE=tests`); only the agent's Stop hook reads it.
 
-### CHK-58: Commands may not set the done stage
+### ~~CHK-58: Commands may not set the done stage~~
 
 - **Input:** `FACTORY_STAGE=tests git push`; `export FACTORY_STAGE=tests`; `git push`
 - **Expected:** one problem each for the first two; none for the third
@@ -607,25 +575,25 @@ spec,approved`, `gh pr edit 4 --remove-label approved`, `gh api` POST
 - **Expected:** both start with the `<!-- spec-issue-lint -->` marker; the first lists `- one` and `- two` and says to remove and add `approved` again if it is there; the second says the issue is ready for the owner to approve
 - **Why:** the workflow edits its one marked comment instead of adding a new one on every edit.
 
-### CHK-66: Tells a factory PR from any other
+### ~~CHK-66: Tells a factory PR from any other~~
 
 - **Input:** builder `tp-tx-builder[bot]`; `impl/orders` into `spec/orders` by the builder; `spec/orders` into `main` by the builder; `impl/orders` into `spec/cart` by the builder; `spec/orders` into `main` by `topeomot2`; `claude/fix` into `main` by the builder
 - **Expected:** `impl`; `spec`; not a factory PR because `impl/orders` must go into `spec/orders`; not a factory PR because the builder did not open it; not a factory PR because `claude/fix` is not a factory branch
 - **Why:** the merge workflow merges only the builder's PRs of the shape the build makes. The owner merges every other PR by hand.
 
-### CHK-67: A factory PR merges when every required check passed on its head commit
+### ~~CHK-67: A factory PR merges when every required check passed on its head commit~~
 
 - **Input:** required checks `Check` and `Agent review`; a ready impl PR `impl/orders` into `spec/orders` at commit `abc`, with both checks successful at `abc`
 - **Expected:** merge commit `abc` into `spec/orders`
 - **Why:** the merge names the commit the checks passed on, so GitHub refuses it if anything was pushed after the review.
 
-### CHK-68: A factory PR waits while a required check has not passed
+### ~~CHK-68: A factory PR waits while a required check has not passed~~
 
 - **Input:** the same PR with `Check` successful at `abc` and `Agent review` in four ways: not reported; in progress; completed with `failure`; successful only at an older commit `old`
 - **Expected:** wait, with one reason each: `Agent review has not reported`; `Agent review is still running`; `Agent review failed (failure)`; `Agent review has not reported`
 - **Why:** when two runs of a check report on the same commit, the later one counts.
 
-### CHK-69: A draft or needs-human factory PR does not merge
+### ~~CHK-69: A draft or needs-human factory PR does not merge~~
 
 - **Input:** a draft spec PR whose required checks all passed; an impl PR labelled `needs-human` whose required checks all passed
 - **Expected:** skipped, because it is a draft; skipped, because it is labelled `needs-human`
@@ -642,7 +610,7 @@ spec,approved`, `gh pr edit 4 --remove-label approved`, `gh api` POST
 - **Expected:** pass; pass; pass; fail, waiting for an approver (`topeomot2`) to approve the latest commit
 - **Why:** the merge workflow merges only the builder's PRs, so a PR the owner opened still merges only when the owner merges it.
 
-### CHK-72: Agent review on a PR into main carries over, or comes from the owner
+### ~~CHK-72: Agent review on a PR into main carries over, or comes from the owner~~
 
 - **Input:** approvers `topeomot2`; a spec PR whose head tree is `t1`, with impl PR #50 merged into it after a successful Agent review on a commit with tree `t1`; the same spec PR with head tree `t2`; a PR `topeomot2` opened; a PR `someone` opened that `topeomot2` approved at its head; a PR `someone` opened with no approval
 - **Expected:** pass, carried over from #50; nothing; pass, opened by the owner; pass, approved by the owner; nothing
@@ -658,6 +626,68 @@ spec,approved`, `gh pr edit 4 --remove-label approved`, `gh api` POST
 
 - **Input:** approvers `topeomot2`; PRs merged this week: #60 merged by `tp-tx-builder[bot]` with no approval; #61 merged by `topeomot2`; #62 merged by `tp-tx-builder[bot]` after `topeomot2` approved it; the same week with only #61
 - **Expected:** a body that lists only #60, with its title, link and who merged it, and says 1 of 3 merged PRs had no approver; nothing for the second week, so no issue is opened
+
+### CHK-75: Tells rule, task and other work from the branch name
+
+- **Input:** `spec/orders`, `task/113`, `task/orders`, `impl/orders`,
+  `main`, `feature/spec/x`
+- **Expected:** `rules`, `task`, `other`, `other`, `other`, `other`
+- **Why:** v2 (#78) names a factory task's branch `task/<issue>`; rule and
+  check work stays on `spec/<topic>`.
+
+### CHK-76: A task may not change the rules, nor specs or contracts after its approval commit
+
+- **Input:** a task changing a source file, a test, `AGENTS.md`, a spec, a
+  contract and a contract test, with the source file, the contract test
+  and the contract changed after its approval commit; then a task changing
+  a spec before its approval commit and a source file after it
+- **Expected:** `AGENTS.md` and the contract; then nothing. The approval
+  commit's subject is `Record the owner's approval of #<n> in its specs`
+- **Why:** the planner writes specs and contracts, and the orchestrator
+  records the owner's approval in them; the implementer, after that commit,
+  may not change them. Nobody on a task changes the rules.
+
+### CHK-77: Other work may not change the rules, specs or contracts, except contract tests
+
+- **Input:** the same six files on any other branch
+- **Expected:** `AGENTS.md`, the spec and the contract
+
+### CHK-78: Rule work may change anything
+
+- **Input:** the same six files on `spec/orders`
+- **Expected:** nothing
+
+### CHK-79: An edit on a task branch may not touch the rules; elsewhere not specs or contracts either
+
+- **Input:** edits to a source file, a test, a module spec, a contract, a
+  contract test and `AGENTS.md`, on `task/113`, `claude/x` and
+  `spec/orders`
+- **Expected:** on `task/113` one problem, for `AGENTS.md`; on `claude/x`
+  three, for the spec, the contract and `AGENTS.md`; on `spec/orders` none
+- **Why:** an edit hook cannot tell the planner from the implementer; the
+  orchestrator checks that from git, by role.
+
+### CHK-80: Every PR goes into main
+
+- **Input:** a PR into `main`; a PR into `spec/orders`
+- **Expected:** no problems; one problem
+
+### CHK-81: Nobody commits on main
+
+- **Input:** a commit on `main`, `task/113`, `spec/orders` and `claude/x`
+- **Expected:** one problem for `main`, none for the rest
+
+### CHK-82: Done runs the checks CI runs on the branch
+
+- **Input:** `task/113`, `spec/orders`, `main`
+- **Expected:** all three run `check`, `format:check`, `check:spec-ids` and
+  `check:todos` with todos not allowed (`PR_DRAFT=false`); `task/113` and
+  `spec/orders` also run `check:locks`
+
+### CHK-83: Todos may stay only on a draft rule PR
+
+- **Input:** rule, task and other work, each as a draft and not
+- **Expected:** allowed only for rule work that is a draft
 
 ## Invariants
 

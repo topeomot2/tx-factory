@@ -5,16 +5,9 @@
 import { globSync } from "node:fs";
 import { workKind } from "../locks.ts";
 import { todosAllowed, todoTitles } from "../todos.ts";
-import { headBranch, readText, report, root } from "./shared.ts";
+import { headBranch, readText, report, root, testGlobs } from "./shared.ts";
 
-const testFiles = globSync(
-  [
-    "apps/*/src/**/*.test.{ts,js}",
-    "packages/*/src/**/*.test.{ts,js}",
-    "tests/e2e/src/**/*.spec.{ts,js}",
-  ],
-  { cwd: root },
-).sort();
+const testFiles = globSync(testGlobs, { cwd: root }).sort();
 
 const todos = testFiles.flatMap((file) =>
   todoTitles(readText(file)).map((title) => `${file}: ${title}`),

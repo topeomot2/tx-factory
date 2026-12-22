@@ -1,15 +1,8 @@
-// Git pre-commit: the staged files keep the rules for this branch (locked
-// paths, fill-only tests, proved tests), the red proof is committed on its
-// own, and no code comes before it. Run: pnpm hooks:check-commit
+// Git pre-commit: nobody commits on main, and the staged files keep the
+// locks for this branch. Run: pnpm hooks:check-commit
 import { commitProblems } from "../../hooks.ts";
 import { git, report } from "../shared.ts";
-import {
-  atRef,
-  branch,
-  checkEdit,
-  hasProof,
-  manifestPaths,
-} from "./context.ts";
+import { atRef, branch, checkEdit } from "./context.ts";
 
 const staged = git("diff", "--cached", "--name-status", "--no-renames")
   .split("\n")
@@ -20,12 +13,7 @@ const staged = git("diff", "--cached", "--name-status", "--no-renames")
   });
 
 const problems = [
-  ...commitProblems({
-    branch,
-    staged: staged.map(({ file }) => file),
-    fill: manifestPaths().fill,
-    hasProof: hasProof(),
-  }),
+  ...commitProblems({ branch }),
   ...staged.flatMap(({ file, deleted }) =>
     checkEdit(file, deleted ? undefined : (atRef("", file) ?? ""), {
       checkApproval: false,
