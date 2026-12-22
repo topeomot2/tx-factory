@@ -13,8 +13,11 @@ import { fileURLToPath } from "node:url";
 const BOX_SCRIPTS =
   "/opt/tx-factory/node_modules/@tx-factory/orchestrator/sprite";
 
-/** Runs fly and returns what it printed. Throws with fly's own error. */
-export function fly(args: string[], input?: string): string {
+/**
+ * Runs fly and returns what it printed. Throws with fly's own error, unless
+ * `partial` says that whatever was printed is enough.
+ */
+export function fly(args: string[], input?: string, partial = false): string {
   const run = spawnSync("fly", args, {
     encoding: "utf8",
     input: input ?? "",
@@ -22,7 +25,7 @@ export function fly(args: string[], input?: string): string {
   if (run.error !== undefined) {
     throw run.error;
   }
-  if (run.status !== 0) {
+  if (run.status !== 0 && !partial) {
     const said = `${run.stderr}${run.stdout}`.trim();
     throw new Error(`\`fly ${args.slice(0, 3).join(" ")}\` failed: ${said}`);
   }
@@ -138,6 +141,40 @@ export function setBrokerSecrets(app: string, lines: string): void {
   fly(["secrets", "import", "--app", app, "--stage"], lines);
 }
 
+export interface BrokerSettings {
+  /** The repo it serves now, owner/name. */
+  repo: string;
+  region: string;
+}
+
+const BROKER_SECRETS = [
+  "GITHUB_APP_ID",
+  "GITHUB_INSTALLATION_ID",
+  "GITHUB_APP_PRIVATE_KEY",
+  "ANTHROPIC_API_KEY",
+  "OPENAI_API_KEY",
+];
+
+/** What a deployed broker serves. Throws when `app` is not a ready broker. */
+export function brokerSettings(app: string): BrokerSettings {
+  const config = JSON.parse(fly(["config", "show", "--app", app])) as {
+    env?: Record<string, string>;
+    primary_region?: string;
+  };
+  const repo = config.env?.["GITHUB_REPO"];
+  if (repo === undefined) {
+    throw new Error(
+      `${app} is not a tx-factory broker: it has no GITHUB_REPO setting.`,
+    );
+  }
+  const secrets = fly(["secrets", "list", "--app", app]);
+  const missing = BROKER_SECRETS.filter((name) => !secrets.includes(name));
+  if (missing.length > 0) {
+    throw new Error(`${app} has no ${missing.join(", ")} secret.`);
+  }
+  return { repo, region: config.primary_region ?? "iad" };
+}
+
 /** Deploys the published broker package as the app `app`. */
 export async function deployBroker(options: {
   app: string;
@@ -210,24 +247,26 @@ export function onBox(
   ];
 }
 
-/** Creates the box and sets it up, up to a factory that is not on yet. */
+/** Sets the box up for a project, up to a factory that is not on yet. */
 export function setUpBox(
   sprite: { name: string; org: string },
   options: {
     repoUrl: string;
     brokerUrl: string;
-    tokens: BrokerTokens;
+    /** Left out when the box keeps the tokens it has. */
+    tokens: BrokerTokens | undefined;
     onStep: (step: string) => void;
   },
 ): void {
-  options.onStep("Giving the box its broker tokens");
+  options.onStep("Connecting the box to the broker");
+  const connect = ["bash", "/tmp/connect-broker.sh", options.brokerUrl];
   fly(
     onBox(
       sprite,
-      ["bash", "/tmp/connect-broker.sh", options.brokerUrl],
+      options.tokens === undefined ? [...connect, "--keep-tokens"] : connect,
       ["connect-broker.sh"],
     ),
-    tokenLines(options.tokens),
+    options.tokens === undefined ? undefined : tokenLines(options.tokens),
   );
   options.onStep("Installing Docker, Node and the factory on the box");
   flyShown(
@@ -240,6 +279,56 @@ export function setUpBox(
     ),
   );
   fly(onBox(sprite, ["bash", `${BOX_SCRIPTS}/install-factory.sh`]));
+}
+
+/** Whether the box holds the tokens of the broker at `brokerUrl`. */
+export function pairedWith(
+  sprite: { name: string; org: string },
+  brokerUrl: string,
+): boolean {
+  try {
+    // The unit too: a box set up before connect-broker.sh has the URL there.
+    const urls = fly(
+      onBox(sprite, [
+        "sudo",
+        "cat",
+        "/etc/tx-factory/broker",
+        "/etc/systemd/system/factory.service",
+      ]),
+      undefined,
+      true,
+    );
+    fly(onBox(sprite, ["sudo", "test", "-s", "/etc/tx-factory/agent-token"]));
+    const found = /BROKER_URL=(\S+)/.exec(urls)?.[1];
+    return found === brokerUrl;
+  } catch {
+    return false;
+  }
+}
+
+/** Checkpoints a box in use, then moves its project aside for `repoUrl`. */
+export function takeOverBox(
+  sprite: { name: string; org: string },
+  repoUrl: string,
+): void {
+  fly([
+    "sprites",
+    "checkpoint",
+    "create",
+    "--org",
+    sprite.org,
+    "--sprite",
+    sprite.name,
+    "--comment",
+    `before ${repoUrl.replace("https://github.com/", "")}`,
+  ]);
+  fly(
+    onBox(
+      sprite,
+      ["bash", "/tmp/set-aside.sh", `${repoUrl}.git`],
+      ["set-aside.sh"],
+    ),
+  );
 }
 
 /** One poll in dry-run mode. Throws with the poll's log when it fails. */
@@ -272,14 +361,17 @@ export function switchOn(sprite: { name: string; org: string }): void {
     onBox(sprite, ["sudo", "tee", "/etc/tx-factory/env"]),
     "FACTORY_MODE=ship\n",
   );
+  const target = ["--org", sprite.org, "--sprite", sprite.name];
+  // A box that served another project has the automation already.
+  const automations = fly(["sprites", "automations", "list", ...target]);
+  if (automations.includes("factory-poll")) {
+    return;
+  }
   fly([
     "sprites",
     "automations",
     "create",
-    "--org",
-    sprite.org,
-    "--sprite",
-    sprite.name,
+    ...target,
     "factory-poll",
     "--cron",
     "*/5 * * * *",

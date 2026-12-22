@@ -3,6 +3,7 @@
 # two tokens, readable by root only. Safe to run again: it replaces them.
 #
 #   connect-broker.sh <broker url> <broker-tokens.env
+#   connect-broker.sh <broker url> --keep-tokens   the box has them already
 #
 # Reads the tokens from standard input, so they are in no command line:
 #   BROKER_ORCHESTRATOR_TOKEN=…
@@ -20,6 +21,13 @@ die() {
 main() {
   [[ $BROKER_URL =~ ^https://[A-Za-z0-9.-]+$ ]] ||
     die "the broker url must look like https://my-app-broker.fly.dev"
+  if [ "${2:-}" = --keep-tokens ]; then
+    { sudo test -s "$ETC/orchestrator-token" && sudo test -s "$ETC/agent-token"; } ||
+      die "this box has no broker tokens to keep"
+    echo "BROKER_URL=$BROKER_URL" | sudo tee "$ETC/broker" >/dev/null
+    echo "connect-broker: done"
+    return
+  fi
   local name value orchestrator='' agent=''
   while IFS='=' read -r name value || [ -n "$name" ]; do
     case $name in

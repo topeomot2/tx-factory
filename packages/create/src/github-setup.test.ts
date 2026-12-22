@@ -4,6 +4,7 @@ import {
   LABELS,
   appManifest,
   appName,
+  builderOf,
   manifestPage,
   manifestUrl,
   nodeProblem,
@@ -44,6 +45,20 @@ describe("appManifest", () => {
       url: "https://github.com/a/b",
       active: false,
     });
+  });
+});
+
+describe("builderOf", () => {
+  const file = (factory: unknown) => ({
+    content: Buffer.from(JSON.stringify(factory)).toString("base64"),
+  });
+
+  it("reads the app's slug from a repo's factory.json, if it is there", () => {
+    expect(builderOf(file({ agents: { builder: "tp-builder[bot]" } }))).toBe(
+      "tp-builder",
+    );
+    expect(builderOf(file({}))).toBeUndefined();
+    expect(builderOf(undefined)).toBeUndefined();
   });
 });
 

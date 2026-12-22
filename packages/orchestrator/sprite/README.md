@@ -3,14 +3,15 @@
 Builds the Fly.io Sprite one project's factory runs on. The scripts ship with
 `@tx-factory/orchestrator`.
 
-| Script               | Runs on      | Does                                                                                                                                            |
-| -------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bootstrap.sh`       | the Sprite   | Installs Docker, Node, pnpm and the orchestrator, clones the project, and gets the browser and images its tests use, if any. Safe to run again. |
-| `scrub.sh --yes`     | the Sprite   | Deletes credentials, git identity, task state, worktrees, containers, logs. No undo.                                                            |
-| `check-clean.sh`     | the Sprite   | Fails if any of that is left. Changes nothing, and never prints a value.                                                                        |
-| `connect-broker.sh`  | the Sprite   | Stores the broker's address and tokens. Before `bootstrap.sh`, so it clones through the broker.                                                 |
-| `install-factory.sh` | the Sprite   | Installs the orchestrator's systemd units (below).                                                                                              |
-| `golden.sh`          | your machine | All of it on an existing Sprite: bootstrap, `pnpm check` and `pnpm test:integration`, scrub, check, then the checkpoint.                        |
+| Script               | Runs on      | Does                                                                                                                                             |
+| -------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bootstrap.sh`       | the Sprite   | Installs Docker, Node, pnpm and the orchestrator, clones the project, and gets the browser and images its tests use, if any. Safe to run again.  |
+| `scrub.sh --yes`     | the Sprite   | Deletes credentials, git identity, task state, worktrees, containers, logs. No undo.                                                             |
+| `check-clean.sh`     | the Sprite   | Fails if any of that is left. Changes nothing, and never prints a value.                                                                         |
+| `set-aside.sh`       | the Sprite   | Moves a box to another project: stops the factory and parks the old project's checkout and task state in `~/parked`. Before `connect-broker.sh`. |
+| `connect-broker.sh`  | the Sprite   | Stores the broker's address and tokens. Before `bootstrap.sh`, so it clones through the broker.                                                  |
+| `install-factory.sh` | the Sprite   | Installs the orchestrator's systemd units (below).                                                                                               |
+| `golden.sh`          | your machine | All of it on an existing Sprite: bootstrap, `pnpm check` and `pnpm test:integration`, scrub, check, then the checkpoint.                         |
 
 ```sh
 sprite/golden.sh <sprite> <repo url>                # make a golden checkpoint
