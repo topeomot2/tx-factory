@@ -9,14 +9,20 @@ is the first project built on it.
 
 ## Layout
 
-| Folder                    | Package                | What it is                                                                                                         |
-| ------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `packages/checks`         | `@tx-factory/checks`   | The factory's rules as scripts: locks, red proof, spec IDs, spec lint, owner review, merge decision, hooks, digest |
-| `packages/config`         | `@tx-factory/config`   | Shared tsconfig, ESLint, Prettier, Vitest and Stryker settings                                                     |
-| `packages/services`       | `@tx-factory/services` | Starts a project's compose services for integration tests                                                          |
-| `packages/create`         | `@tx-factory/create`   | The CLI that starts a new project: `npm create @tx-factory@next`                                                   |
-| `template/`               |                        | What the CLI copies into a new project (see `template/TEMPLATE.md`)                                                |
-| `specs/modules/checks.md` |                        | The spec the checks are tested against                                                                             |
+| Folder                    | Package                    | What it is                                                                                                                                     |
+| ------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/checks`         | `@tx-factory/checks`       | The factory's rules as scripts: locks, red proof, spec IDs, spec lint, owner review, merge decision, hooks, digest                             |
+| `packages/config`         | `@tx-factory/config`       | Shared tsconfig, ESLint, Prettier, Vitest and Stryker settings                                                                                 |
+| `packages/services`       | `@tx-factory/services`     | Starts a project's compose services for integration tests                                                                                      |
+| `packages/orchestrator`   | `@tx-factory/orchestrator` | v2: takes an approved issue to a reviewed pull request on the project's Fly.io Sprite, with its role skills and the scripts that build the box |
+| `packages/broker`         | `@tx-factory/broker`       | v2: holds the project's GitHub App and model keys, outside the box                                                                             |
+| `packages/create`         | `@tx-factory/create`       | The CLI that starts a new project: `npm create @tx-factory@next`                                                                               |
+| `template/`               |                            | What the CLI copies into a new project (see `template/TEMPLATE.md`)                                                                            |
+| `specs/modules/checks.md` |                            | The spec the checks are tested against                                                                                                         |
+
+Factory v2 runs on a project's own box instead of in GitHub Actions. Its two
+packages are here, but `checks`, `template/` and the CLI are still v1, so new
+projects do not use them yet.
 
 ## Using the packages
 

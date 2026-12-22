@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Implement",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "summary",
+    "requirements",
+    "safeguards",
+    "commits",
+    "changeRequests",
+    "failures"
+  ],
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": ["done", "change_request", "stuck"]
+    },
+    "summary": {
+      "type": "string"
+    },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status", "tests"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["green", "blocked", "not_started"]
+          },
+          "tests": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "'<file> > <test name>' for each test that proves it"
+          }
+        }
+      }
+    },
+    "safeguards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rule", "where"],
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "where": {
+            "type": "string",
+            "description": "file and function that builds it"
+          }
+        }
+      }
+    },
+    "commits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sha", "message"],
+        "properties": {
+          "sha": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "changeRequests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target", "problem", "proposal"],
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "requirement ID, or path of the spec, contract or plan"
+          },
+          "problem": {
+            "type": "string"
+          },
+          "proposal": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "failures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["check", "output", "tried"],
+        "properties": {
+          "check": {
+            "type": "string"
+          },
+          "output": {
+            "type": "string",
+            "description": "the exact failure, trimmed"
+          },
+          "tried": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

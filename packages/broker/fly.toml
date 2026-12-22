@@ -1,0 +1,30 @@
+# The broker as its own Fly app, separate from the project's Sprite. Fill in
+# the {{placeholders}} first; README.md says how to deploy it.
+# Keys and tokens are Fly secrets (fly secrets set ...), never in this file.
+app = "{{app}}"
+primary_region = "iad"
+
+[env]
+  PORT = "8787"
+  GITHUB_REPO = "{{repo}}"
+  OWNERS = "{{owners}}"
+  REQUIRED_CHECKS = "Check,Locks,Integration tests,E2E tests,Owner review,Stryker (changed files)"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  # Always on: one machine, so the factory never waits for a cold start.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

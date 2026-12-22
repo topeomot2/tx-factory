@@ -1,0 +1,33 @@
+# Runs the queued tasks, then exits. sprite/install-factory.sh installs it.
+[Unit]
+Description=Factory v2 orchestrator
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+User=sprite
+WorkingDirectory=/home/sprite/project
+# ~/.local/bin is not here: the Sprite image's older Node is first without it.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=FACTORY_MODE=dry-run
+Environment=FACTORY_STATE_DIR=/home/sprite/factory
+Environment=FACTORY_REPO_DIR=/home/sprite/project
+Environment=FACTORY_SPRITE_ENV=/.sprite/bin/sprite-env
+# BROKER_URL, written by install-factory.sh.
+EnvironmentFile=/etc/tx-factory/broker
+# Overrides for this box, such as FACTORY_MODE. Optional.
+EnvironmentFile=-/etc/tx-factory/env
+# Root owns the token files; systemd hands this service a copy.
+LoadCredential=orchestrator-token:/etc/tx-factory/orchestrator-token
+LoadCredential=agent-token:/etc/tx-factory/agent-token
+ExecStart=/usr/local/bin/node /opt/tx-factory/node_modules/@tx-factory/orchestrator/dist/cli.js work
+# A cgroup of its own for every command, so each can be killed whole.
+Delegate=yes
+DelegateSubgroup=main
+# The stop signal goes to the orchestrator alone, which puts its tasks back
+# in the queue; systemd kills whatever is left after the timeout.
+KillMode=mixed
+TimeoutStopSec=90
+Restart=on-failure
+RestartSec=30
