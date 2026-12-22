@@ -47,6 +47,28 @@ the checkpoint and deploy the broker again with its `GITHUB_REPO`; the CLI
 prints both at the end. A checkpoint brings back the whole box, so take one
 first if the new project has work you want to keep.
 
+## Connecting a repo you already have
+
+```sh
+npm create @tx-factory@next -- --connect <owner>/<name>
+```
+
+This points a broker and box you already have at a repo that is on factory v2.
+Use it after an [upgrade from v1](UPGRADING.md), or to move the box back to a
+project it served before. It makes no commit in the repo. It:
+
+1. stops unless the repo's `main` is on v2 and its `agents.builder` is the
+   GitHub App the broker acts as;
+2. lists the open issues labelled `approved`, which the factory will start on;
+3. opens the page where you give the app access to the repo;
+4. adds the labels and rulesets that are missing, and takes v1's
+   `Agent review` out of the required checks;
+5. moves the box and broker over as described above, runs the smoke test, and
+   switches the factory on.
+
+The broker and box run the version of `@tx-factory/checks` that the repo's
+`package.json` names.
+
 ## What you need
 
 - Node 22.22+, 24.11+ or 26+, pnpm, git, and `gh` signed in with the scopes

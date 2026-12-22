@@ -79,6 +79,14 @@ If the factory gets stuck, it adds `needs-human` and explains why on the issue. 
 
 Settings are in `factory.json` at the root of your project. They include who can approve work, the models, the limits, the locked files and which changes always need your review.
 
+### Move a project from version 0.1
+
+[Upgrade the repo](packages/create/UPGRADING.md), then connect it to a box and broker you already have:
+
+```sh
+npm create @tx-factory@next -- --connect <owner>/<name>
+```
+
 ### Work on the code yourself
 
 ```sh

@@ -5,12 +5,14 @@ import {
   appManifest,
   appName,
   builderOf,
+  factoryRepo,
   manifestPage,
   manifestUrl,
   nodeProblem,
   projectNameProblem,
   rulesets,
   rulesetsEnforced,
+  withoutAgentReview,
 } from "./github-setup.ts";
 
 describe("appName", () => {
@@ -165,5 +167,63 @@ describe("nodeProblem", () => {
     expect(nodeProblem("24.10.0")).toBeDefined();
     expect(nodeProblem("25.2.0")).toBeDefined();
     expect(nodeProblem("20.19.0")).toBeDefined();
+  });
+});
+
+describe("factoryRepo", () => {
+  const file = (value: unknown) => ({
+    content: Buffer.from(JSON.stringify(value)).toString("base64"),
+  });
+  const v2 = {
+    approvers: ["ada", "bob"],
+    agents: { builder: "tx-builder[bot]" },
+    locked: { planner: [], implementer: [] },
+  };
+  const pkg = (version: string) =>
+    file({ devDependencies: { "@tx-factory/checks": version } });
+
+  it("reads the version, owners and app of a v2 repo", () => {
+    expect(factoryRepo(file(v2), pkg("0.2.0-next.1"))).toEqual({
+      version: "0.2.0-next.1",
+      owners: "ada,bob",
+      builderSlug: "tx-builder",
+    });
+  });
+
+  it("refuses a v1 repo and names the upgrade", () => {
+    const v1 = { ...v2, locked: { hard: [], light: [] } };
+    expect(factoryRepo(file(v1), pkg("0.1.0-next.7"))).toContain("factory v1");
+  });
+
+  it("refuses a repo without the factory, a version range, and no builder", () => {
+    expect(factoryRepo(undefined, undefined)).toContain("not a tx-factory");
+    expect(factoryRepo(file(v2), pkg("^0.2.0"))).toContain("exact version");
+    expect(
+      factoryRepo(file({ ...v2, agents: {} }), pkg("0.2.0-next.1")),
+    ).toContain("agents.builder");
+  });
+});
+
+describe("withoutAgentReview", () => {
+  const checks = (...contexts: string[]) => ({
+    type: "required_status_checks",
+    parameters: {
+      strict_required_status_checks_policy: true,
+      required_status_checks: contexts.map((context) => ({ context })),
+    },
+  });
+
+  it("drops only that check and keeps every other rule", () => {
+    const deletion = { type: "deletion" };
+    expect(
+      withoutAgentReview({
+        rules: [deletion, checks("Check", "Agent review", "Own check")],
+      }),
+    ).toEqual([deletion, checks("Check", "Own check")]);
+  });
+
+  it("changes nothing on a ruleset without it", () => {
+    expect(withoutAgentReview({ rules: [checks("Check")] })).toBeUndefined();
+    expect(withoutAgentReview({})).toBeUndefined();
   });
 });

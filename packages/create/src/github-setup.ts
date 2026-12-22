@@ -17,17 +17,53 @@ export const APP_PERMISSIONS: Record<string, string> = {
   metadata: "read",
 };
 
-/** The builder app's slug in a repo's factory.json, as GitHub returns it. */
-export function builderOf(file: unknown): string | undefined {
+/** A JSON file of a repo, as GitHub's contents API returns it. */
+export function jsonFile(file: unknown): unknown {
   try {
     const { content } = file as { content: string };
-    const factory = JSON.parse(
-      Buffer.from(content, "base64").toString("utf8"),
-    ) as { agents: { builder: string } };
-    return /^([a-z0-9-]+)\[bot\]$/.exec(factory.agents.builder)?.[1];
+    return JSON.parse(Buffer.from(content, "base64").toString("utf8"));
   } catch {
     return undefined;
   }
+}
+
+/** The builder app's slug in a repo's factory.json, as GitHub returns it. */
+export function builderOf(file: unknown): string | undefined {
+  const factory = jsonFile(file) as
+    { agents?: { builder?: string } } | undefined;
+  return /^([a-z0-9-]+)\[bot\]$/.exec(factory?.agents?.builder ?? "")?.[1];
+}
+
+export interface FactoryRepo {
+  version: string;
+  owners: string;
+  builderSlug: string;
+}
+
+/** What the box and broker need from a v2 repo, or why it can't run there. */
+export function factoryRepo(
+  factoryFile: unknown,
+  packageFile: unknown,
+): FactoryRepo | string {
+  const factory = jsonFile(factoryFile) as
+    { approvers?: string[]; locked?: { planner?: unknown } } | undefined;
+  const pkg = jsonFile(packageFile) as
+    { devDependencies?: Record<string, string> } | undefined;
+  const version = pkg?.devDependencies?.["@tx-factory/checks"] ?? "";
+  const builderSlug = builderOf(factoryFile);
+  if (factory === undefined || version === "") {
+    return "it is not a tx-factory project (no factory.json, or no @tx-factory/checks in package.json)";
+  }
+  if (factory.locked?.planner === undefined) {
+    return "it is still on factory v1. Merge its upgrade to v2 into the main branch first";
+  }
+  if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) {
+    return `package.json must name an exact version of @tx-factory/checks, not ${version}`;
+  }
+  if (builderSlug === undefined || (factory.approvers ?? []).length === 0) {
+    return "factory.json needs agents.builder and approvers";
+  }
+  return { version, owners: (factory.approvers ?? []).join(","), builderSlug };
 }
 
 /** The manifest GitHub's "create app from manifest" page reads. */
@@ -219,6 +255,41 @@ export function rulesets(): Record<string, unknown>[] {
       rules: [{ type: "non_fast_forward" }],
     },
   ];
+}
+
+interface Rule {
+  type: string;
+  parameters?: { required_status_checks?: { context: string }[] };
+}
+
+/**
+ * The rules of a ruleset from factory v1 without its "Agent review" check,
+ * which nothing reports in v2, or undefined when it does not require it.
+ * Everything else the owner set stays.
+ */
+export function withoutAgentReview(ruleset: unknown): Rule[] | undefined {
+  const { rules = [] } = ruleset as { rules?: Rule[] };
+  const isAgentReview = (check: { context: string }) =>
+    check.context === "Agent review";
+  if (
+    !rules.some((rule) =>
+      rule.parameters?.required_status_checks?.some(isAgentReview),
+    )
+  ) {
+    return undefined;
+  }
+  return rules.map((rule) => {
+    const checks = rule.parameters?.required_status_checks;
+    return checks === undefined
+      ? rule
+      : {
+          ...rule,
+          parameters: {
+            ...rule.parameters,
+            required_status_checks: checks.filter((c) => !isAgentReview(c)),
+          },
+        };
+  });
 }
 
 /**

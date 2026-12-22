@@ -2,7 +2,8 @@
 // npm create @tx-factory@next: asks a few questions, then creates a GitHub
 // repo with the whole factory set up, its broker and box on Fly.io, and files
 // its first spec issue.
-// Run with --dry-run to only write the project folder and check it.
+// Run with --dry-run to only write the project folder and check it, or with
+// --connect <owner/name> to run an existing v2 repo on a box you have.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -10,40 +11,41 @@ import * as p from "@clack/prompts";
 import { type CreatedApp, createApp, installationId } from "./apps.ts";
 import {
   type BrokerTokens,
-  brokerSettings,
   brokerStatus,
   deployBroker,
   fly,
   flyName,
   flyNameProblem,
-  flyOrgs,
   flyProblem,
   newTokens,
-  pairedWith,
   secretLines,
   setBrokerSecrets,
-  setUpBox,
-  smokeTest,
-  switchOn,
-  takeOverBox,
   tokenLines,
 } from "./fly.ts";
 import {
-  LABELS,
-  builderOf,
   appName,
   nodeProblem,
   projectNameProblem,
-  rulesets,
   rulesetsEnforced,
 } from "./github-setup.ts";
 import { api, inUserShell, probe, openBrowser, scopes, tryApi } from "./gh.ts";
+import { connectRepo } from "./connect.ts";
+import { setUpRules } from "./rules.ts";
+import {
+  type Existing,
+  askAppAccess,
+  askExisting,
+  askOrg,
+  finishBox,
+  takeOver,
+} from "./takeover.ts";
 import {
   mitLicense,
   readme,
   replaceInProject,
   writeTemplate,
 } from "./template.ts";
+import { answer, brokerUp, changed, made, stop, wait } from "./ui.ts";
 
 const dryRun = process.argv.includes("--dry-run");
 const skipScopeCheck = process.argv.includes("--skip-scope-check");
@@ -76,108 +78,12 @@ function run(command: string, args: string[], cwd: string, env = {}): void {
   }
 }
 
-/** What this run made on GitHub and on disk, for the clean-up note. */
-const made: string[] = [];
-
-/** What this run changed on a box and broker that were there before. */
-const changed: string[] = [];
-
-function stop(message: string): never {
-  const list = (title: string, lines: string[]) =>
-    lines.length === 0
-      ? ""
-      : `\n\n${title}\n${lines.map((line) => `  - ${line}`).join("\n")}`;
-  p.cancel(
-    message +
-      list(
-        "This run already made these. Delete them before running it again:",
-        made,
-      ) +
-      list("It also changed what you already had:", changed),
-  );
-  process.exit(1);
-}
-
-// Anything unexpected still ends with the clean-up note, not a stack trace.
-for (const event of ["uncaughtException", "unhandledRejection"] as const) {
-  process.on(event, (error: unknown) => {
-    stop(
-      `Something went wrong: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  });
-}
-
-function answer<T>(value: T): Exclude<T, symbol> {
-  if (p.isCancel(value)) {
-    stop("Cancelled. Nothing more was changed.");
-  }
-  return value as Exclude<T, symbol>;
-}
-
-async function wait(ms: number): Promise<void> {
-  await new Promise((done) => setTimeout(done, ms));
-}
-
-interface Existing {
-  brokerApp: string;
-  spriteName: string;
-  /** The repo they serve now. */
-  oldRepo: string;
-  region: string;
-  builderSlug: string;
-}
-
-/** Asks for a broker and box that exist, and checks both can be taken over. */
-async function askExisting(org: string, owner: string): Promise<Existing> {
-  const brokerApp = answer(
-    await p.text({
-      message: "The broker's Fly app (fly apps list)",
-      validate: (v) => flyNameProblem(v ?? ""),
-    }),
-  );
-  const spriteName = answer(
-    await p.text({
-      message: "The box's Sprite (fly sprites list)",
-      validate: (v) => flyNameProblem(v ?? ""),
-    }),
-  );
-  const broker = brokerSettings(brokerApp);
-  fly(["sprites", "info", "--org", org, "--sprite", spriteName]);
-  // The broker's GitHub App is private, so only its own account can install it.
-  if (broker.repo.split("/")[0]?.toLowerCase() !== owner.toLowerCase()) {
-    stop(
-      `${brokerApp} serves ${broker.repo}. Its GitHub App can only reach repos of that account, not ${owner}'s.`,
-    );
-  }
-  const builderSlug =
-    builderOf(tryApi("GET", `/repos/${broker.repo}/contents/factory.json`)) ??
-    answer(
-      await p.text({
-        message: `The slug of the GitHub App ${brokerApp} acts as (github.com/apps/<slug>)`,
-        validate: (v) =>
-          /^[a-z0-9-]+$/.test(v ?? "") ? undefined : "Such as my-app-builder",
-      }),
-    );
-  p.note(
-    `${brokerApp} and ${spriteName} serve ${broker.repo} now. Its factory stops\n` +
-      "until you point them back. This run takes a checkpoint of the box, moves\n" +
-      "that project's checkout and task list to ~/parked on it, and deploys the\n" +
-      "broker again for the new repo. The model keys and the GitHub App stay.",
-    "Taking them over",
-  );
-  if (!answer(await p.confirm({ message: "Go on?" }))) {
-    stop("Stopped. Nothing was changed.");
-  }
-  return {
-    brokerApp,
-    spriteName,
-    oldRepo: broker.repo,
-    region: broker.region,
-    builderSlug,
-  };
-}
-
 p.intro(`@tx-factory/create ${version}${dryRun ? " (dry run)" : ""}`);
+const connectAt = process.argv.indexOf("--connect");
+if (connectAt !== -1) {
+  await connectRepo(process.argv[connectAt + 1]);
+  process.exit(0);
+}
 
 // 1. Preflight
 for (const tool of ["git", "pnpm", "gh"]) {
@@ -318,19 +224,7 @@ let region = "iad";
 /** The broker and box this project takes over, when it gets no new ones. */
 let reuse: Existing | undefined;
 if (!dryRun) {
-  const choices = flyOrgs();
-  flyOrg =
-    choices.length === 1
-      ? (choices[0]?.slug ?? "")
-      : answer(
-          await p.select({
-            message: "Which Fly.io organization pays for the box and broker",
-            options: choices.map((o) => ({
-              value: o.slug,
-              label: `${o.name} (${o.slug})`,
-            })),
-          }),
-        );
+  flyOrg = await askOrg();
   const setup = answer(
     await p.select({
       message: "Broker and box",
@@ -346,7 +240,7 @@ if (!dryRun) {
     }),
   );
   if (setup === "existing") {
-    reuse = await askExisting(flyOrg, owner);
+    reuse = await askExisting(flyOrg, `${owner}/${name}`);
     builderName = reuse.builderSlug;
   }
 }
@@ -533,13 +427,7 @@ if (reuse === undefined) {
     builderName = builder.slug;
   }
 } else {
-  const url = `https://github.com/apps/${builderName}/installations/new`;
-  p.log.info(
-    `${openBrowser(url) ? "Opened" : "Open"} ${url}\nAdd ${repo} to the repositories ${builderName} can access, next to the ones it has, and click Save.`,
-  );
-  while (!answer(await p.confirm({ message: `Did you add ${repo}?` }))) {
-    p.log.info("The factory can't reach the repo until you do.");
-  }
+  await askAppAccess(builderName, repo);
 }
 
 s.start("Committing and pushing main");
@@ -574,25 +462,6 @@ s.stop("main pushed");
 let brokerApp = reuse?.brokerApp ?? "";
 let brokerUrl = `https://${brokerApp}.fly.dev`;
 let tokens: BrokerTokens | undefined;
-const deployFor = async (app: string) => {
-  p.log.step(`Deploying the broker to https://${app}.fly.dev`);
-  await deployBroker({
-    app,
-    repo,
-    owners: login,
-    region,
-    version: factoryVersion,
-  });
-};
-const healthy = async (url: string) => {
-  for (let i = 0; i < 60; i++) {
-    if ((await brokerStatus(url, "/health")) === 200) {
-      return true;
-    }
-    await wait(5000);
-  }
-  return false;
-};
 if (builder !== undefined) {
   tokens = newTokens();
   brokerApp = flyName(owner, name, "broker");
@@ -647,9 +516,16 @@ if (builder !== undefined) {
   );
   for (;;) {
     setBrokerSecrets(brokerApp, secretLines(keys));
-    await deployFor(brokerApp);
+    p.log.step(`Deploying the broker to ${brokerUrl}`);
+    await deployBroker({
+      app: brokerApp,
+      repo,
+      owners: login,
+      region,
+      version: factoryVersion,
+    });
     s.start("Checking the broker and both keys");
-    if (!(await healthy(brokerUrl))) {
+    if (!(await brokerUp(brokerUrl))) {
       s.stop("The broker does not answer");
       stop(
         `${brokerUrl}/health did not answer. See: fly logs --app ${brokerApp}`,
@@ -682,33 +558,7 @@ if (builder !== undefined) {
 }
 
 // 7. Labels and rulesets, before the factory can open a PR
-s.start("Labels and rulesets");
-for (const label of LABELS) {
-  tryApi("POST", `/repos/${repo}/labels`, label);
-}
-let rulesetsMade = 0;
-let rulesetError = "";
-if (enforced !== false) {
-  for (const ruleset of rulesets()) {
-    try {
-      api("POST", `/repos/${repo}/rulesets`, ruleset);
-      rulesetsMade++;
-    } catch (error) {
-      rulesetError = error instanceof Error ? error.message : String(error);
-    }
-  }
-}
-s.stop(
-  enforced === false
-    ? "Labels created (rulesets skipped)"
-    : `Labels and ${String(rulesetsMade)} of 3 rulesets created`,
-);
-if (rulesetError !== "") {
-  p.log.warn(
-    `GitHub refused a ruleset (on GitHub Free it needs a public repo):\n${rulesetError}\n` +
-      `Add them later under ${repoUrl}/settings/rules.`,
-  );
-}
+setUpRules(repo, enforced !== false);
 
 // 8. The box: a Sprite that runs the factory
 const sprite = {
@@ -729,60 +579,19 @@ if (reuse === undefined) {
     `the box: fly sprites destroy --org ${sprite.org} --sprite ${sprite.name}`,
   );
 } else {
-  const paired = pairedWith(sprite, brokerUrl);
-  s.start(
-    `Taking a checkpoint of ${sprite.name} and setting its project aside`,
-  );
-  changed.push(
-    `the box ${sprite.name} no longer runs ${reuse.oldRepo}. To go back: fly sprites checkpoint list --org ${sprite.org} --sprite ${sprite.name}, then fly sprites restore --org ${sprite.org} --sprite ${sprite.name} <version>`,
-  );
-  takeOverBox(sprite, repoUrl);
-  s.stop(`${sprite.name} is free for ${repo}`);
-  if (!paired) {
-    // The box has another broker's tokens, or none: give both sides new ones.
-    tokens = newTokens();
-    setBrokerSecrets(brokerApp, tokenLines(tokens));
-  }
-  changed.push(
-    `the broker ${brokerApp} serves ${repo} now. To go back, deploy it again with GITHUB_REPO = "${reuse.oldRepo}"${paired ? "" : ", and give the old box the broker's new tokens"}`,
-  );
-  region = reuse.region;
-  await deployFor(brokerApp);
-  if (!(await healthy(brokerUrl))) {
-    stop(
-      `${brokerUrl}/health did not answer. See: fly logs --app ${brokerApp}`,
-    );
-  }
+  tokens = await takeOver(reuse, sprite, {
+    repo,
+    owners: login,
+    version: factoryVersion,
+  });
 }
-setUpBox(sprite, {
-  repoUrl,
+await finishBox(sprite, {
+  repo,
   brokerUrl,
   tokens,
-  onStep: (step) => {
-    p.log.step(step);
-  },
+  builderSlug: builderName,
+  retry: reuse !== undefined,
 });
-for (;;) {
-  s.start("Smoke test: the box reads the repo's issues through the broker");
-  try {
-    smokeTest(sprite);
-    break;
-  } catch (error) {
-    s.stop("The smoke test did not pass");
-    const message = error instanceof Error ? error.message : String(error);
-    if (reuse === undefined) {
-      stop(message);
-    }
-    p.log.warn(
-      `${message}\nOne cause: the GitHub App ${builderName} can't reach ${repo} yet.`,
-    );
-    if (!answer(await p.confirm({ message: "Try again?" }))) {
-      stop("Stopped. The factory is not on.");
-    }
-  }
-}
-switchOn(sprite);
-s.stop("Smoke test passed; the factory is on and polls every 5 minutes");
 
 // 9. The first spec issue
 const issueBody = readFileSync(
