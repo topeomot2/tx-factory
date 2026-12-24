@@ -130,6 +130,7 @@ describe("shipping", () => {
     }
     expect(pull?.body).not.toContain("uses a map");
     expect(pull?.body).not.toContain("Open gaps");
+    expect(pull?.body).not.toContain("Is this a bug?");
   });
 
   it("puts open gaps first and leaves the PR to the owner, also at full autonomy", async () => {
@@ -151,6 +152,22 @@ describe("shipping", () => {
     expect(body).toContain("- the reviewer's open gaps, above");
     expect(body).toContain("wrong (declined: out of scope)");
     expect(body).not.toContain("R1-2");
+  });
+
+  it("asks the owner about unproven wrong code, also at full autonomy", async () => {
+    const why = "it has no complete proof";
+    const items = [item({ state: "question", why })];
+    const { done, opened } = shipping({ autonomy: "full", items });
+    expect((await done).reason).toBe("the PR waits for the owner");
+    const body = opened[0]?.body ?? "";
+    expect(body).toContain("## Is this a bug?");
+    expect(body).toContain("wrong (question: it has no complete proof)");
+    expect(body).toContain("- the reviewer's questions, above");
+    expect(body).not.toContain("Open gaps");
+    const dry = shipping({ mode: "dry-run", items });
+    expect((await dry.done).reason).toContain(
+      "approved by the reviewer, 1 question(s) for the owner",
+    );
   });
 
   it("does not say open gaps were approved", async () => {

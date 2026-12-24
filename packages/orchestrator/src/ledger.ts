@@ -13,9 +13,12 @@ import {
 const ItemSchema = z.object({
   /** From its review and its place in it: "R1-2". */
   id: z.string(),
-  /** A `note` never blocked; the others began as blockers. */
-  state: z.enum(["open", "fixed", "declined", "note"]),
-  /** Why it is closed, or why a blocker counts as a note; "" otherwise. */
+  /**
+   * `open` sends the work back. A `question` does not, but the PR waits for
+   * the owner. A `note` is only listed.
+   */
+  state: z.enum(["open", "question", "fixed", "declined", "note"]),
+  /** Why it is closed, or why a blocker does not block; "" otherwise. */
   why: z.string(),
   finding: FindingSchema,
 });
@@ -58,6 +61,10 @@ export const isGap = ({ finding }: Item): boolean =>
 export const openItems = (ledger: Ledger): Item[] =>
   ledger.items.filter((item) => item.state === "open");
 
+/** Claims of wrong code nobody has shown to be right or wrong. */
+export const questions = (ledger: Ledger): Item[] =>
+  ledger.items.filter((item) => item.state === "question");
+
 /** The ledger after `review`, which read the work for `requirements`. */
 export async function settle(
   review: Review,
@@ -84,34 +91,38 @@ export async function settle(
       items.push({ id, state: "note", why: "", finding });
       continue;
     }
-    let why = "";
     if (finding.confidence < minConfidence) {
-      why = "the reviewer is not sure enough";
-    } else if (past !== undefined) {
-      why = await tooLate(finding, replanned, facts);
+      const why = "the reviewer is not sure enough";
+      items.push({ id, state: "note", why, finding });
+      continue;
     }
-    items.push({ id, state: why === "" ? "open" : "note", why, finding });
+    const verdict =
+      past === undefined ? BLOCKS : await judgeLater(finding, replanned, facts);
+    items.push({ id, ...verdict, finding });
   }
   return { round, items };
 }
 
-/** An open item without an answer stays open. */
+/** An open item or a question without an answer stays as it is. */
 function answered(item: Item, review: Review): Item {
-  if (item.state !== "open") return item;
+  if (item.state !== "open" && item.state !== "question") return item;
   const answer = review.earlier.find(({ id }) => id === item.id);
   return answer === undefined || answer.state === "open"
     ? item
     : { ...item, state: answer.state, why: answer.why };
 }
 
-/** Why a later review's new blocker does not block, or "" when it does. */
-async function tooLate(
+type Verdict = Pick<Item, "state" | "why">;
+const BLOCKS: Verdict = { state: "open", why: "" };
+
+/** What a later review's new blocker counts as. */
+async function judgeLater(
   finding: Finding,
   replanned: ReadonlySet<string>,
   facts: Facts,
-): Promise<string> {
+): Promise<Verdict> {
   if (finding.category === "test" || finding.category === "rules") {
-    if (replanned.has(finding.requirement)) return "";
+    if (replanned.has(finding.requirement)) return BLOCKS;
     const changes = await facts.changed(finding.path);
     const { line } = finding;
     const isNew =
@@ -120,9 +131,13 @@ async function tooLate(
         : changes.some(
             ([first, last]) => line >= first - NEAR && line <= last + NEAR,
           );
-    return isNew ? "" : "an earlier review could have reported it";
+    return isNew
+      ? BLOCKS
+      : { state: "note", why: "an earlier review could have reported it" };
   }
-  return (await isProven(finding, facts)) ? "" : "it has no complete proof";
+  return (await isProven(finding, facts))
+    ? BLOCKS
+    : { state: "question", why: "it has no complete proof" };
 }
 
 async function isProven(

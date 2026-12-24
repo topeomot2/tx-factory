@@ -189,7 +189,10 @@ The orchestrator decides what a new finding is worth, from the diff:
   else it is a note. So give the exact `path` and `line`, and the
   `requirement`.
 - A `correctness`, `spec` or `security` blocker counts only with a complete
-  `proof` (see "Output"). Without one it is a note.
+  `proof` (see "Output"). Without one it is a `question`: it does not send
+  the work back, but the PR waits for the owner to decide. When you can prove
+  a `question` you were given, report it again with its proof and answer the
+  old one `declined`. When you were wrong about it, answer it `declined` too.
 
 Do not raise the bar for a fix: a test that now checks what your blocker
 asked for is done, even if you can think of a stricter one.

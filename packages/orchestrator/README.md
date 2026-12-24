@@ -59,7 +59,8 @@ something new in a later review blocks:
 - wrong code, a broken spec or a security hole, only with a proof: the input,
   the way through the code, what happens and what should.
 
-Everything else is a note in the PR. Before this, each round found one more
+New wrong code without that proof is a question: the PR waits for the owner, at
+every autonomy level. Everything else is a note in the PR. Before this, each round found one more
 test an imagined mistake would pass, and small tasks ran out of rounds.
 
 After three rejections a task with wrong code goes back to the planner once,

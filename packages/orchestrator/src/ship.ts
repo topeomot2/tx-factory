@@ -5,7 +5,7 @@ import type { Env, Mode } from "./config.ts";
 import type { Db, Task } from "./db.ts";
 import { sleep } from "./errors.ts";
 import type { Built, Shipped } from "./flow.ts";
-import { openItems, type Item } from "./ledger.ts";
+import { openItems, questions, type Item } from "./ledger.ts";
 import type { Redact } from "./redact.ts";
 import type { Worktree } from "./worktree.ts";
 
@@ -44,10 +44,13 @@ export function createShipper({
   return async ({ task, built, worktree, ownerReview, signal }) => {
     const issue = String(task.issue);
     const gaps = openItems(built.ledger).length;
-    const verdict =
+    const asked = questions(built.ledger).length;
+    const verdict = [
       gaps === 0
         ? "approved by the reviewer"
-        : `not approved, with ${String(gaps)} open test or rule gaps`;
+        : `not approved, with ${String(gaps)} open test or rule gaps`,
+      ...(asked === 0 ? [] : [`${String(asked)} question(s) for the owner`]),
+    ].join(", ");
     if (mode === "dry-run") {
       return { reason: `${verdict}; a dry run pushes nothing` };
     }
@@ -68,7 +71,11 @@ export function createShipper({
         body: redact(pullBody(task, built, ownerReview, costOf(task))),
       }));
     const opened = { url: pull.html_url };
-    if (task.autonomy !== "full" || ownerReview.length > 0 || gaps > 0) {
+    if (
+      task.autonomy !== "full" ||
+      ownerReview.length > 0 ||
+      gaps + asked > 0
+    ) {
       return { ...opened, reason: "the PR waits for the owner" };
     }
 
@@ -109,6 +116,11 @@ export function pullBody(
   const line = ({ id, state, why, finding }: Item) =>
     `${id} \`${finding.path}:${String(finding.line)}\` (${finding.category}) ${finding.body}${why === "" ? "" : ` (${state}: ${why})`}`;
   const open = openItems(ledger);
+  const asked = questions(ledger);
+  const first = [
+    ...(open.length === 0 ? [] : ["the reviewer's open gaps, above"]),
+    ...(asked.length === 0 ? [] : ["the reviewer's questions, above"]),
+  ];
   const notes = ledger.items.filter(
     ({ state }) => state === "note" || state === "declined",
   );
@@ -117,10 +129,15 @@ export function pullBody(
     ...(open.length === 0
       ? []
       : [
-          `## Open gaps\n\nThe reviewer still found these after the last round. It knows of no wrong code.\n\n${list(open.map(line))}`,
+          `## Open gaps\n\nThe reviewer still found these gaps in the tests or rules after the last round.\n\n${list(open.map(line))}`,
+        ]),
+    ...(asked.length === 0
+      ? []
+      : [
+          `## Is this a bug?\n\nThe reviewer says this code is wrong, but nobody has shown that it is. Please decide.\n\n${list(asked.map(line))}`,
         ]),
     work.summary,
-    `## Needs your review because\n\n${list([...(open.length === 0 ? [] : ["the reviewer's open gaps, above"]), ...ownerReview])}`,
+    `## Needs your review because\n\n${list([...first, ...ownerReview])}`,
     `## Requirements\n\n${list(work.requirements.map((x) => `${x.id}: ${x.tests.join(", ")}`))}`,
     `## Behaviour the issue did not pin down\n\n${list(guesses.map((x) => `${x.what} (${x.why}; if wrong: ${x.costIfWrong})`))}`,
     `## What the plan critic found\n\n${list(plan.criticAnswers.map((x) => `${x.finding}: ${x.decision} (${x.why})`))}`,

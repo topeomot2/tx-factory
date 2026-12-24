@@ -161,7 +161,7 @@ describe("new wrong code in a later review", () => {
   const good = { ...proof, trace: ["src/a.ts:1", "src/a.ts:40"] };
   const unproven = {
     id: "R2-1",
-    state: "note",
+    state: "question",
     why: "it has no complete proof",
   };
 
@@ -188,6 +188,21 @@ describe("new wrong code in a later review", () => {
     const finding = blocker({ proof: { ...good, ...part } });
     // Also where the code did change: a claim needs its proof everywhere.
     expect(await second(finding, { changes: [[1, 40]] })).toEqual(unproven);
+  });
+});
+
+describe("a question", () => {
+  it.each([
+    [[], "question"],
+    [[{ id: "R2-1", state: "open" as const, why: "" }], "question"],
+    [[{ id: "R2-1", state: "declined" as const, why: "" }], "declined"],
+  ])("after the answers %j is %s", async (earlier, state) => {
+    const past = await reviewed();
+    const ledger = await settled(review({ findings: [blocker()] }), { past });
+    const next = await settled(review({ earlier }), {
+      past: { ...past, ledger },
+    });
+    expect(next.items.at(-1)).toMatchObject({ id: "R2-1", state });
   });
 });
 
