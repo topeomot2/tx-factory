@@ -51,6 +51,10 @@ export interface Built {
   review: Review;
 }
 
+/** A review that sent the work back, and the commit it read. */
+const ReviewedSchema = ReviewSchema.extend({ head: z.string() });
+export type Reviewed = z.infer<typeof ReviewedSchema>;
+
 /** What the flow stands on. task.ts makes the real one; tests fake it. */
 export interface Helpers {
   autonomy: Autonomy;
@@ -79,9 +83,12 @@ export interface Helpers {
   ): Promise<Work>;
   gates(lockedAt: string): Promise<GateResult>;
   /** `previous` is the review of an earlier version, after a fix. */
-  review(plan: Plan, work: Work, previous?: Review): Promise<Review>;
-  /** The findings that must be fixed: sure enough, and blocking. */
-  blockers(review: Review): Review["findings"];
+  review(plan: Plan, work: Work, previous?: Reviewed): Promise<Review>;
+  /**
+   * The findings that must be fixed: sure enough, and blocking. `again`: an
+   * earlier version was reviewed, so a test gap it had already comes too late.
+   */
+  blockers(review: Review, again: boolean): Review["findings"];
   sync(context: StepContext): Promise<Sync>;
   ship(built: Built): Promise<Shipped>;
 }
@@ -107,13 +114,15 @@ export async function runFlow(f: Helpers): Promise<Shipped> {
       : [{ label: "the owner's comments", text: f.ownerNotes }];
   let rejected = false;
   let changeRequests = 0;
+  let lastReview: Reviewed | undefined;
   for (let version = 1; ; version++) {
     const plan = await makePlan(f, `v${String(version)}`, extra);
     if (f.autonomy === "ask") f.ownerApproval(plan, version);
-    const built = await build(f, `v${String(version)}`, plan);
+    const built = await build(f, `v${String(version)}`, plan, lastReview);
     if (built.status === "approved") {
       return f.step("ship", ShippedSchema, () => f.ship({ plan, ...built }));
     }
+    lastReview = built.lastReview;
     // Back to the planner: once after the last rejection, and a few times
     // for lines of the plan that turned out wrong.
     if (built.status === "rejected") {
@@ -226,12 +235,18 @@ export function shape(plan: Plan, findings: number): GateResult["failures"] {
 
 type BuildEnd =
   | { status: "approved"; work: Work; review: Review }
-  | { status: "rejected" | "change_request"; why: string };
+  | {
+      status: "rejected" | "change_request";
+      why: string;
+      /** For the first review of the next plan's work. */
+      lastReview: Reviewed | undefined;
+    };
 
 async function build(
   f: Helpers,
   version: string,
   plan: Plan,
+  lastReview: Reviewed | undefined,
 ): Promise<BuildEnd> {
   let lockedAt = await f.step(`${version} lock specs`, z.string(), () =>
     f.lockSpecs(plan),
@@ -241,7 +256,7 @@ async function build(
   let work: Work | undefined;
   let review: Review | undefined;
   // The last review that sent the work back, for the next one to check.
-  let rejected: Review | undefined;
+  let rejected = lastReview;
   let rejections = 0;
   let conflicts = 0;
   for (let turn = 1; ; turn++) {
@@ -258,6 +273,7 @@ async function build(
         return {
           status: "change_request",
           why: JSON.stringify(work.changeRequests, null, 2),
+          lastReview: rejected,
         };
       }
       if (work.status === "stuck") {
@@ -280,17 +296,25 @@ async function build(
     if (review === undefined) {
       const done = work;
       const earlier = rejected;
-      review = await f.step(`${key} review`, ReviewSchema, () =>
-        f.review(plan, done, earlier),
+      const reviewed = await f.step(
+        `${key} review`,
+        ReviewedSchema,
+        async (context) => ({
+          ...(await f.review(plan, done, earlier)),
+          head: context.startSha,
+        }),
       );
-      const blockers = f.blockers(review);
+      review = reviewed;
+      const blockers = f.blockers(review, earlier !== undefined);
       if (blockers.length > 0) {
-        rejected = review;
+        rejected = reviewed;
         const why = JSON.stringify(blockers, null, 2);
         if (blockers.some((finding) => finding.changeRequest)) {
-          return { status: "change_request", why };
+          return { status: "change_request", why, lastReview: rejected };
         }
-        if (++rejections >= MAX_REJECTIONS) return { status: "rejected", why };
+        if (++rejections >= MAX_REJECTIONS) {
+          return { status: "rejected", why, lastReview: rejected };
+        }
         feedback = [{ label: "the reviewer's findings", text: why }];
         continue;
       }

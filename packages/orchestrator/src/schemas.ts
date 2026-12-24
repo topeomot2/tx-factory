@@ -103,6 +103,8 @@ const FindingSchema = z.object({
   line: z.number().int(),
   body: z.string(),
   changeRequest: z.boolean(),
+  /** In a repeat review: it was there last time, and not reported. */
+  late: z.boolean(),
 });
 export type Finding = z.infer<typeof FindingSchema>;
 

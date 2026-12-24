@@ -70,6 +70,14 @@ is a ruling.
    log the rest as a `what` ruling ("left out: …"). Prefer adding to an
    existing spec over a new one; a module spec stays a handful of
    requirements.
+
+   **The issue sets the size.** Plan the requirements it lists, and add one
+   only when an acceptance point or safeguard in the issue cannot hold
+   without it: name that line of the issue in a ruling. When the issue
+   gives a limit on changed lines, estimate the plan's, tests included. If
+   it is over, first drop what the issue does not ask for. Go over only
+   when the issue's own requirements do not fit, and say so in a ruling.
+
 2. **Requirements.** Turn every acceptance point into one or more
    requirements: an ID (`<PREFIX>-<n>`, the next free number in the spec),
    the level (`product` → E2E, `module` → unit, `property`, `integration`),
@@ -109,14 +117,16 @@ is a ruling.
    issue implies but no requirement covers that are most likely to bite a
    real user, most likely first, each with the behaviour a reasonable
    person expects. The issue's silence is not permission to break on them.
-   For each one, add a requirement (or a safeguard) to the task that owns
-   the code. An empty list means you checked and found none.
+   Pin each one in the Proves line of the requirement it belongs to. Add a
+   requirement or safeguard only as step 1 allows; otherwise log it as a
+   `what` ruling ("left out: …"). An empty list means you checked and
+   found none.
 7. **Mutation check, written down.** For each requirement, write the
    wrong implementations a careful but rushed developer might plausibly
    produce for this issue, and check that its Proves line makes a test
    fail on each. If none would fail, sharpen the Proves line (another
-   input, another observation) or add a requirement. What survives goes
-   in the requirement's **Kills** lines. Start from the generic mutants:
+   input, another observation). What survives goes in the requirement's
+   **Kills** lines. Start from the generic mutants:
    - a wrong constant or argument
    - a wrong branch taken
    - a missing side effect, or one that also runs when it must not
@@ -139,12 +149,12 @@ is a ruling.
      acting after the user left the page
 
    A Review Focus line is not done until a Proves line pins it and a Kills
-   line says which mutant it rules out.
+   line says which mutant it rules out, or a ruling leaves it out.
 
 8. **Self-review.** Run this checklist against the issue with fresh eyes
    and fix what it finds inline:
    - **Coverage:** every acceptance point maps to a requirement, every
-     requirement to a task.
+     requirement to a task, and every requirement to a line of the issue.
    - **Step scan:** every line lets the implementer write exactly one
      reasonable thing. A line that decides nothing ("handle errors", "add
      validation", "TBD", a type no task defines) is a gap; a function body
@@ -229,7 +239,8 @@ no second critique, so answer every finding now:
   mutant.
 - **Rejected:** only with a reason grounded in the issue or the repo's
   rules ("the issue limits this to verified accounts", "out of scope:
-  left out by ruling 3"). "Unlikely" is not a reason.
+  left out by ruling 3"). "Unlikely" is not a reason. Reject a finding
+  that needs a requirement the issue does not ask for (step 1).
 - Return one `criticAnswers` entry per finding, in the critic's order:
   the finding in a few words, `fixed` or `rejected`, and why. Write the
   same list under the plan's **Critic** heading. The orchestrator sends

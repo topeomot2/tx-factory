@@ -383,7 +383,7 @@ export async function openTask(
             ...(previous === undefined
               ? []
               : [
-                  "You reviewed an earlier version of this work: your review is below. Review the whole diff again, not only what changed since, and check each of its blockers again.",
+                  `You reviewed this work before, at commit ${previous.head}: your review is below. Follow "A repeat review": check each of its blockers, then what changed since (\`git diff ${previous.head} HEAD\`).`,
                 ]),
           ],
           [
@@ -413,11 +413,18 @@ export async function openTask(
         return review;
       }),
 
-    blockers: (review) =>
+    blockers: (review, again) =>
       review.findings.filter(
         (finding) =>
           finding.severity === "blocker" &&
-          finding.confidence >= factory.minBlockerConfidence,
+          finding.confidence >= factory.minBlockerConfidence &&
+          // Wrong code always blocks. A test gap has one review to come up
+          // in, or each round finds another and the task never ends.
+          !(
+            again &&
+            finding.late &&
+            (finding.category === "test" || finding.category === "rules")
+          ),
       ),
 
     sync: async (context) => {

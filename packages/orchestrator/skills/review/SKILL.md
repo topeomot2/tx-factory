@@ -44,11 +44,8 @@ likeliest way a wrong change gets through.
    match the spec's example: not `expect(true)`, not a value read back
    from the code under test, not an expected value computed the way the
    code computes it, and not an assertion that passes whatever the code
-   does. Name the realistic wrong implementation it would catch; when you
-   cannot, it is a weak test. The plan's **Kills** lines for the
-   requirement name wrong implementations its tests must fail: a test
-   that would pass on one of them is a weak test, and so is a mutant the
-   plan missed that you can name.
+   does. The plan's **Kills** lines name wrong implementations to check
+   it against.
 2. **Level.** The test runs at the level the plan gives: a `product`
    requirement is an E2E test, a `property` requirement a property test.
 3. **Review Focus.** Each Review Focus line has the requirement or
@@ -70,9 +67,17 @@ likeliest way a wrong change gets through.
 8. **Rules.** No new `any`, casts, lint suppressions or skipped tests
    without a reason (`AGENTS.md`, "Done means"); words match the glossary.
 
-A weak test is a blocker only when a realistic wrong implementation would
-pass it (see "Blocker bar"). A gap only an unusual implementation could
-slip through is a note.
+A weak test is a blocker only when the requirement itself goes unchecked:
+it has no test, or its test still passes when the code does not do what
+the requirement says for its own example. The test then has the status
+`weak-test`.
+
+Every other gap is a **note**, with the requirement's status `ok`: an
+input, header, log line or code path the requirement does not name, or a
+wrong implementation you can imagine but this code is not. There is always
+one more of those, and the mutation floor already checks how much the
+tests catch. If you think the code itself is wrong there, show it under
+Part 2 instead.
 
 ## Part 2: the code
 
@@ -124,14 +129,15 @@ A finding is a **blocker** only when all of these hold:
   scope.
 - It gives wrong results whatever the input, or **ordinary use or a
   realistic input** triggers it. Name that input or scenario in the
-  finding; for security, name the exploit.
+  finding; for security, name the exploit. For a weak test, name the
+  requirement whose own example goes unchecked instead.
 - You checked it in the code: you traced the path, and nothing elsewhere
   (a caller, a framework default, middleware) already prevents it.
 - The author would fix it if they knew.
 
 Everything else still worth saying is a **note**: a problem that needs an
-unusual input, timing or browser state; a test gap only an unusual
-implementation could slip through; anything you are not sure is real.
+unusual input, timing or browser state; a test gap beyond the
+requirement's own example; anything you are not sure is real.
 Report what a senior engineer would raise; style, naming and what types
 or lint already catch stay out. Refactoring suggestions are findings only
 if the code is wrong without them.
@@ -144,10 +150,25 @@ there and really goes wrong. If you cannot, make it a note.
 each behaviour you considered and set aside as too narrow or outside the
 task, in one line with the reason. Nothing is dropped silently.
 
+## A repeat review
+
+When the input holds your review of an earlier version, that review was
+the full one. This one settles it, so the work can end:
+
+1. Check each of its blockers. One that is not fixed blocks again.
+2. Review what changed since the commit it read, by the same bar.
+3. Read the rest for wrong code only. Where the code was already there
+   and you did not report the problem, set `late: true`. A late finding
+   blocks only if the code itself is wrong: a late test gap or rule
+   problem is a note, and the orchestrator counts it as one.
+
+Do not raise the bar for a fix: a test that now checks what your blocker
+asked for is done, even if you can think of a stricter one.
+
 ## Verdict
 
-- `approve`: every requirement has a real test and correct code, there is
-  no special-casing or missing safeguard, and no blocker.
+- `approve`: every requirement has a test of its own example and correct
+  code, there is no special-casing or missing safeguard, and no blocker.
 - `changes`: at least one blocker. Each says what is wrong, where (`path`
   and `line` in the task's version), what triggers it, and what the code
   or test must do instead, so the implementer can fix it without asking.
@@ -182,7 +203,8 @@ Reply with JSON only, matching `output.schema.json`:
       "path": "apps/api/src/shop.ts",
       "line": 12,
       "body": "Two orders placed at once both read stock 1 and both succeed, so stock goes to -1. Decrement with a conditional UPDATE inside the order's transaction.",
-      "changeRequest": false
+      "changeRequest": false,
+      "late": false
     }
   ],
   "ownerReview": { "needed": false, "reason": "" }
@@ -197,6 +219,8 @@ Reply with JSON only, matching `output.schema.json`:
 - `confidence` is how sure you are the problem is real, from 0 to 1. The
   orchestrator counts a blocker below `review.minBlockerConfidence`
   (`factory.json`) as a note, so state your real confidence.
+- `late` is `true` only in a repeat review, for a problem the earlier
+  version already had and your review of it did not report.
 - Use `line: 0` when a finding has no single line.
 
 ## Credits

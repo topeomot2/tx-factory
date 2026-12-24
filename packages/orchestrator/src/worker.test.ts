@@ -172,10 +172,54 @@ describe("a dry run", () => {
     await work(deps, never);
     expect(deps.db.task(7)?.state).toBe("done");
     expect(prompts).toHaveLength(2);
-    expect(prompts[0]).not.toContain("your review of an earlier version");
-    expect(prompts[1]).toContain("your review of an earlier version");
+    const given = 'source="your review of an earlier version"';
+    expect(prompts[0]).not.toContain(given);
+    expect(prompts[1]).toContain(given);
     expect(prompts[1]).toContain("the first blocker");
-    expect(prompts[1]).toContain("Review the whole diff again");
+    expect(prompts[1]).toMatch(/at commit [0-9a-f]{40}: your review is below/);
+  });
+
+  it.each([
+    ["a late test gap", { category: "test", late: true }, 2],
+    ["a late rule problem", { category: "rules", late: true }, 2],
+    ["a test gap in what changed", { category: "test", late: false }, 3],
+    ["late wrong code", { category: "correctness", late: true }, 3],
+  ] as const)("in a repeat review, %s", async (_name, finding, reviews) => {
+    const { repo, agents } = setup();
+    let count = 0;
+    const deps = createDeps(
+      repo.root,
+      agents({
+        reviewer: () => {
+          count += 1;
+          if (count === 1) return review({ findings: [blocker()] });
+          return count === 2
+            ? review({ findings: [blocker(finding)] })
+            : review();
+        },
+      }),
+    );
+    addTask(deps);
+    await work(deps, never);
+    expect(deps.db.task(7)?.state).toBe("done");
+    expect(count).toBe(reviews);
+  });
+
+  it("does not take a finding of a first review as late", async () => {
+    const { repo, agents } = setup();
+    let count = 0;
+    const deps = createDeps(
+      repo.root,
+      agents({
+        reviewer: () =>
+          ++count === 1
+            ? review({ findings: [blocker({ category: "test", late: true })] })
+            : review(),
+      }),
+    );
+    addTask(deps);
+    await work(deps, never);
+    expect(count).toBe(2);
   });
 
   it("records the approval of requirements a re-plan adds, in files its plan does not list", async () => {
