@@ -11,12 +11,12 @@ import * as p from "@clack/prompts";
 import { type CreatedApp, createApp, installationId } from "./apps.ts";
 import {
   type BrokerTokens,
-  brokerStatus,
   deployBroker,
   fly,
   flyName,
   flyNameProblem,
   flyProblem,
+  modelProblem,
   newTokens,
   secretLines,
   setBrokerSecrets,
@@ -531,27 +531,19 @@ if (builder !== undefined) {
         `${brokerUrl}/health did not answer. See: fly logs --app ${brokerApp}`,
       );
     }
-    const anthropic = await brokerStatus(
-      brokerUrl,
-      "/anthropic/v1/models",
-      tokens.agent,
-    );
-    const openai = await brokerStatus(
-      brokerUrl,
-      "/openai/v1/models",
-      tokens.agent,
-    );
-    if (anthropic === 200 && openai === 200) {
+    const anthropic = await modelProblem(brokerUrl, "anthropic", tokens.agent);
+    const openai = await modelProblem(brokerUrl, "openai", tokens.agent);
+    if (anthropic === undefined && openai === undefined) {
       s.stop("The broker is up and both keys work");
       break;
     }
-    s.stop("A key did not work");
-    if (anthropic !== 200) {
-      p.log.warn(`Anthropic answered ${String(anthropic ?? "nothing")}.`);
+    s.stop("A key check failed");
+    if (anthropic !== undefined) {
+      p.log.warn(anthropic);
       keys = { ...keys, ANTHROPIC_API_KEY: await askAnthropic() };
     }
-    if (openai !== 200) {
-      p.log.warn(`OpenAI answered ${String(openai ?? "nothing")}.`);
+    if (openai !== undefined) {
+      p.log.warn(openai);
       keys = { ...keys, OPENAI_API_KEY: await askOpenai() };
     }
   }
