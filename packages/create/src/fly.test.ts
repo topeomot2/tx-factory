@@ -1,5 +1,7 @@
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -12,6 +14,7 @@ import {
   flyNameProblem,
   flyOrgs,
   flyProblem,
+  modelProblem,
   pairedWith,
   secretLines,
   setUpBox,
@@ -54,6 +57,63 @@ describe("fillFlyToml", () => {
     expect(toml).toContain('OWNERS = "ada"');
     expect(toml).toContain('primary_region = "yyz"');
     expect(toml).not.toMatch(/^[^#]*\{\{/m);
+  });
+});
+
+describe("modelProblem", () => {
+  // A stand-in for the broker with Anthropic behind it: like Anthropic, it
+  // refuses a bad key first, then a request without a version.
+  const server = createServer((request, response) => {
+    const reply = (status: number, body: unknown) => {
+      response.statusCode = status;
+      response.end(typeof body === "string" ? body : JSON.stringify(body));
+    };
+    const token = request.headers.authorization;
+    if (token === "Bearer bad-key") {
+      reply(401, { error: { message: "invalid x-api-key" } });
+    } else if (token === "Bearer unreachable") {
+      reply(502, { error: "could not reach Anthropic" });
+    } else if (token === "Bearer not-json") {
+      reply(503, "busy");
+    } else if (
+      request.url === "/anthropic/v1/models" &&
+      request.headers["anthropic-version"] === undefined
+    ) {
+      reply(400, { error: { message: "anthropic-version: is required" } });
+    } else {
+      reply(200, { data: [] });
+    }
+  });
+  let url = "";
+  beforeEach(async () => {
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  });
+  afterEach(async () => {
+    await new Promise((done) => server.close(done));
+  });
+
+  it("accepts a good key for either API", async () => {
+    expect(await modelProblem(url, "anthropic", "good")).toBeUndefined();
+    expect(await modelProblem(url, "openai", "good")).toBeUndefined();
+  });
+
+  it("says why a key was refused, in the API's words", async () => {
+    expect(await modelProblem(url, "anthropic", "bad-key")).toBe(
+      "Anthropic answered 401: invalid x-api-key",
+    );
+  });
+
+  it("does not blame the key for any other failure", async () => {
+    const unreachable = await modelProblem(url, "anthropic", "unreachable");
+    expect(unreachable).toContain("502: could not reach Anthropic");
+    expect(unreachable).toContain("may not be the key's fault");
+    expect(await modelProblem(url, "openai", "not-json")).toContain(
+      "OpenAI answered 503: busy",
+    );
+    expect(
+      await modelProblem("http://127.0.0.1:1", "anthropic", "good"),
+    ).toContain("got no answer");
   });
 });
 

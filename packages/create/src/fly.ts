@@ -211,17 +211,60 @@ export async function deployBroker(options: {
 export async function brokerStatus(
   url: string,
   path: string,
-  token?: string,
 ): Promise<number | undefined> {
   try {
     const response = await fetch(`${url}${path}`, {
-      headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(15_000),
     });
     await response.body?.cancel();
     return response.status;
   } catch {
     return undefined;
+  }
+}
+
+/** The message in an error reply from a model API or from the broker. */
+function errorMessage(body: string): string {
+  try {
+    const { error } = JSON.parse(body) as {
+      error?: string | { message?: string };
+    };
+    return (typeof error === "string" ? error : error?.message) ?? body;
+  } catch {
+    return body;
+  }
+}
+
+/**
+ * Why the broker can't use a model API with the key it holds, in the API's
+ * own words, or undefined when it can.
+ */
+export async function modelProblem(
+  url: string,
+  api: "anthropic" | "openai",
+  token: string,
+): Promise<string | undefined> {
+  const name = api === "anthropic" ? "Anthropic" : "OpenAI";
+  try {
+    const response = await fetch(`${url}/${api}/v1/models`, {
+      headers: {
+        authorization: `Bearer ${token}`,
+        // Anthropic refuses any request without it, whatever the key. The
+        // broker passes it on but does not add it.
+        ...(api === "anthropic" ? { "anthropic-version": "2023-06-01" } : {}),
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const body = await response.text();
+    if (response.ok) {
+      return undefined;
+    }
+    const said = `${name} answered ${String(response.status)}: ${errorMessage(body).slice(0, 300)}`;
+    return response.status === 401 || response.status === 403
+      ? said
+      : `${said}\nThis may not be the key's fault. Enter the same key to try again.`;
+  } catch (error) {
+    return `The broker's ${name} check got no answer (${String(error)}). Enter the same key to try again.`;
   }
 }
 
