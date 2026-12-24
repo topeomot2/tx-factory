@@ -10,7 +10,8 @@
     "safeguards",
     "commits",
     "changeRequests",
-    "failures"
+    "failures",
+    "disputes"
   ],
   "properties": {
     "status": {
@@ -116,6 +117,24 @@
           }
         }
       }
+    },
+    "disputes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "tried"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the finding's ID, such as R1-2"
+          },
+          "tried": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "Findings no test could be made to fail for"
     }
   }
 }

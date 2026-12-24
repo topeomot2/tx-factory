@@ -163,15 +163,36 @@ task, in one line with the reason. Nothing is dropped silently.
 
 ## A repeat review
 
-When the input holds your review of an earlier version, that review was
-the full one. This one settles it, so the work can end:
+When the input holds your findings so far, you have reviewed this work
+before, and that was the full review. This one settles it, so the work can
+end:
 
-1. Check each of its blockers. One that is not fixed blocks again.
-2. Review what changed since the commit it read, by the same bar.
-3. Read the rest for wrong code only. Where the code was already there
-   and you did not report the problem, set `late: true`. A late finding
-   blocks only if the code itself is wrong: a late test gap or rule
-   problem is a note, and the orchestrator counts it as one.
+1. **Answer each finding whose `state` is `open`**, in `earlier`, by its
+   `id`:
+   - `fixed`: the code or test now does what the finding asked for.
+   - `open`: it does not. It blocks again. So does one you do not answer.
+   - `declined`: you were wrong, or it does not matter after all. The
+     implementer's report lists under `disputes` the findings it could not
+     make a test fail for: check what it tried before you decide.
+
+   Do not repeat any of the findings you were given in `findings`.
+
+2. **Review what changed** since the commit you read, by the same bar. That
+   includes a test the fix made weaker, and the tests of the requirements
+   the prompt lists as added or changed by the plan.
+3. **Read the rest for wrong code only.**
+
+The orchestrator decides what a new finding is worth, from the diff:
+
+- A `test` or `rules` blocker counts only where the work changed since the
+  last review, or for a requirement the plan added or changed. Anywhere
+  else it is a note. So give the exact `path` and `line`, and the
+  `requirement`.
+- A `correctness`, `spec` or `security` blocker counts only with a complete
+  `proof` (see "Output"). Without one it is a `question`: it does not send
+  the work back, but the PR waits for the owner to decide. When you can prove
+  a `question` you were given, report it again with its proof and answer the
+  old one `declined`. When you were wrong about it, answer it `declined` too.
 
 Do not raise the bar for a fix: a test that now checks what your blocker
 asked for is done, even if you can think of a stricter one.
@@ -180,8 +201,8 @@ asked for is done, even if you can think of a stricter one.
 
 - `approve`: every requirement has correct code and tests that check its
   own example and Kills lines, there is no special-casing or missing
-  safeguard, and no blocker. In a repeat review, late test gaps are notes
-  and do not stand in the way.
+  safeguard, and no blocker. In a repeat review: no finding is still open,
+  and no new one blocks.
 - `changes`: at least one blocker. Each says what is wrong, where (`path`
   and `line` in the task's version), what triggers it, and what the code
   or test must do instead, so the implementer can fix it without asking.
@@ -208,6 +229,7 @@ Reply with JSON only, matching `output.schema.json`:
       "note": "test checks the total from the spec example; code sums every line"
     }
   ],
+  "earlier": [],
   "findings": [
     {
       "severity": "blocker",
@@ -217,7 +239,13 @@ Reply with JSON only, matching `output.schema.json`:
       "line": 12,
       "body": "Two orders placed at once both read stock 1 and both succeed, so stock goes to -1. Decrement with a conditional UPDATE inside the order's transaction.",
       "changeRequest": false,
-      "late": false
+      "requirement": "SHOP-1",
+      "proof": {
+        "input": "Two orders for the last item, sent at once",
+        "trace": ["apps/api/src/shop.ts:9", "apps/api/src/shop.ts:12"],
+        "actual": "Both succeed and stock is -1",
+        "expected": "One is refused (SHOP-1: never sells more than the stock)"
+      }
     }
   ],
   "ownerReview": { "needed": false, "reason": "" }
@@ -232,8 +260,15 @@ Reply with JSON only, matching `output.schema.json`:
 - `confidence` is how sure you are the problem is real, from 0 to 1. The
   orchestrator counts a blocker below `review.minBlockerConfidence`
   (`factory.json`) as a note, so state your real confidence.
-- `late` is `true` only in a repeat review, for a problem the earlier
-  version already had and your review of it did not report.
+- `earlier` is empty in a first review. In a repeat review it has one answer
+  per open finding, each with a `why`.
+- `requirement` is the ID of the requirement the finding is about, or `""`.
+- `proof` shows that code goes wrong: the `input` or scenario, the way
+  through the code as `path:line` steps in the task's version, what happens
+  (`actual`), and what should happen (`expected`), with the issue or spec line
+  when there is one. The implementer turns it into a failing test. Give it
+  for every `correctness`, `spec` and `security` blocker; for other findings
+  leave its texts and `trace` empty.
 - Use `line: 0` when a finding has no single line.
 
 ## Credits

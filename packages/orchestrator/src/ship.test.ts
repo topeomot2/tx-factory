@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Refused, type Broker } from "./broker.ts";
 import type { Mode } from "./config.ts";
 import { openDb, type Task } from "./db.ts";
+import type { Item } from "./ledger.ts";
 import { createRedactor } from "./redact.ts";
 import { costLine, createShipper, reportStop } from "./ship.ts";
 import { blocker, plan, review, work } from "./testing/agents.ts";
@@ -26,18 +27,28 @@ function newTask(autonomy: Task["autonomy"] = "review") {
   return { db, task };
 }
 
+const item = (more: Partial<Item> = {}): Item => ({
+  id: "R1-1",
+  state: "open",
+  why: "",
+  finding: blocker(),
+  ...more,
+});
+
 function shipping({
   mode = "ship",
   autonomy,
   ownerReview = [],
   broker = {},
   waitMs = 1000,
+  items = [item({ state: "note" })],
 }: {
   mode?: Mode;
   autonomy?: Task["autonomy"];
   ownerReview?: string[];
   broker?: Partial<Broker>;
   waitMs?: number;
+  items?: Item[];
 }) {
   const pushed: string[] = [];
   const opened: { title: string; body: string; branch: string }[] = [];
@@ -66,7 +77,8 @@ function shipping({
         ],
       }),
       work: work(),
-      review: review({ findings: [blocker({ severity: "note" })] }),
+      review: review(),
+      ledger: { round: 2, items },
     },
     worktree: {
       head: () => Promise.resolve("sha1"),
@@ -117,6 +129,52 @@ describe("shipping", () => {
       expect(pull?.body).toContain(part);
     }
     expect(pull?.body).not.toContain("uses a map");
+    expect(pull?.body).not.toContain("Open gaps");
+    expect(pull?.body).not.toContain("Is this a bug?");
+  });
+
+  it("puts open gaps first and leaves the PR to the owner, also at full autonomy", async () => {
+    const gap = blocker({ category: "test", body: "no test of the limit" });
+    const { done, opened } = shipping({
+      autonomy: "full",
+      items: [
+        item({ finding: gap }),
+        item({ id: "R1-2", state: "fixed", finding: blocker({ body: "old" }) }),
+        item({ id: "R1-3", state: "declined", why: "out of scope" }),
+      ],
+    });
+    expect((await done).reason).toBe("the PR waits for the owner");
+    const body = opened[0]?.body ?? "";
+    expect(body).toContain(
+      "- R1-1 `src/a.ts:3` (test) no test of the limit\n\ndid it",
+    );
+    expect(body.indexOf("## Open gaps")).toBeLessThan(body.indexOf("did it"));
+    expect(body).toContain("- the reviewer's open gaps, above");
+    expect(body).toContain("wrong (declined: out of scope)");
+    expect(body).not.toContain("R1-2");
+  });
+
+  it("asks the owner about unproven wrong code, also at full autonomy", async () => {
+    const why = "it has no complete proof";
+    const items = [item({ state: "question", why })];
+    const { done, opened } = shipping({ autonomy: "full", items });
+    expect((await done).reason).toBe("the PR waits for the owner");
+    const body = opened[0]?.body ?? "";
+    expect(body).toContain("## Is this a bug?");
+    expect(body).toContain("wrong (question: it has no complete proof)");
+    expect(body).toContain("- the reviewer's questions, above");
+    expect(body).not.toContain("Open gaps");
+    const dry = shipping({ mode: "dry-run", items });
+    expect((await dry.done).reason).toContain(
+      "approved by the reviewer, 1 question(s) for the owner",
+    );
+  });
+
+  it("does not say open gaps were approved", async () => {
+    for (const mode of ["dry-run", "shadow"] as const) {
+      const { done } = shipping({ mode, items: [item()] });
+      expect((await done).reason).toContain("not approved, with 1 open");
+    }
   });
 
   it("uses the PR a run that died had opened", async () => {

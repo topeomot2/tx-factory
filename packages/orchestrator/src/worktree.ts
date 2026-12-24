@@ -2,9 +2,10 @@
 // Fetches and pushes go through the broker, which holds the GitHub key.
 import { execFileSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { Transient } from "./errors.ts";
 import type { Exec } from "./exec.ts";
+import type { Range } from "./ledger.ts";
 
 export const MAIN = "refs/remotes/origin/main";
 
@@ -43,6 +44,10 @@ export interface Worktree {
   changed(from: string, to?: string): Promise<string[]>;
   /** A file's content ID at a commit, or undefined if it is not there. */
   blob(commit: string, file: string): Promise<string | undefined>;
+  /** Where this task changed `file` since commit `from`, in lines of HEAD. */
+  changedLines(from: string, file: string): Promise<Range[]>;
+  /** How many lines a file has at HEAD, or undefined if it is not there. */
+  lineCount(file: string): Promise<number | undefined>;
   /** Drops every commit and change after `commit`. */
   reset(commit: string): Promise<void>;
   commitAll(message: string): Promise<void>;
@@ -150,6 +155,31 @@ export async function createWorktree({
   await open();
 
   const head = () => git("rev-parse", "HEAD");
+  const mergeBase = () => git("merge-base", main, "HEAD");
+
+  /** The lines of HEAD that differ from `from`. */
+  async function hunks(from: string, file: string): Promise<Range[]> {
+    const diff = await git(
+      "diff",
+      "--unified=0",
+      "--no-renames",
+      "--no-color",
+      "--no-ext-diff",
+      from,
+      "HEAD",
+      "--",
+      `:(literal)${file}`,
+    );
+    // Every line of a file starts with + or - here, so only headers match.
+    return [...diff.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)].map(
+      ([, start, count = "1"]) => {
+        const first = Number(start);
+        // Nothing is left of a deletion: it sits between two lines.
+        return [first, first + Math.max(Number(count) - 1, 0)];
+      },
+    );
+  }
+
   return {
     path,
     main,
@@ -168,6 +198,28 @@ export async function createWorktree({
       );
       return found.code === 0 ? found.stdout.trim() : undefined;
     },
+    changedLines: async (from, file) => {
+      if (!isInside(file)) return [];
+      const since = await hunks(from, file);
+      const base = await mergeBase();
+      if ((await git("merge-base", main, from)) === base) return since;
+      // Rebased since `from`: main's own changes are in there too.
+      const own = await hunks(base, file);
+      return since.filter(([first, last]) =>
+        own.some(([start, end]) => first <= end && last >= start),
+      );
+    },
+    lineCount: async (file) => {
+      if (!isInside(file)) return undefined;
+      const found = await run(
+        path,
+        ["grep", "--count", "-e", "", "HEAD", "--", `:(literal)${file}`],
+        { allowFailure: true },
+      );
+      return found.code === 0
+        ? Number(/:(\d+)\s*$/.exec(found.stdout)?.[1])
+        : undefined;
+    },
     reset: async (commit) => {
       await git("reset", "--quiet", "--hard", commit);
       await git("clean", "-fdq");
@@ -178,7 +230,7 @@ export async function createWorktree({
     },
     ahead: async () =>
       Number(await git("rev-list", "--count", `${main}..HEAD`)),
-    mergeBase: () => git("merge-base", main, "HEAD"),
+    mergeBase,
     sync: async () => {
       await fetchMain();
       const behind = await git("rev-list", "--count", `HEAD..${main}`);
@@ -211,6 +263,11 @@ export async function createWorktree({
       );
     },
   };
+}
+
+/** A path an agent gave that git can look up in the repo. */
+function isInside(file: string): boolean {
+  return file !== "" && !isAbsolute(file) && !file.split("/").includes("..");
 }
 
 /**

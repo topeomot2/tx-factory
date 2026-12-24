@@ -49,6 +49,9 @@ wrote. Every role runs at medium effort unless `effort` says otherwise.
    builds, the gates run, the reviewer reviews. A blocker (confidence at
    least `review.minBlockerConfidence`, 0.8) sends the work back; after 3
    rejections the planner plans again once, then the task is blocked.
+   When only gaps in the tests or the rules are still open after 3
+   rejections, the task opens its PR instead, which lists them and waits
+   for the owner at every autonomy level.
 4. In `ship` mode the factory pushes `task/<n>` and opens a PR into
    `main` that says `Closes #<n>`, with the plan, the critic's findings
    and answers, the review and the cost.

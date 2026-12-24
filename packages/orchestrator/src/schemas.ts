@@ -40,6 +40,8 @@ export const PlanSchema = z.object({
       why: z.string(),
     }),
   ),
+  /** The reviewer's open test and rule gaps this plan rules out, by ID. */
+  declined: z.array(z.object({ id: z.string(), why: z.string() })).default([]),
   blocked: z.object({ reason: z.string() }).nullable(),
   planPath: z.string(),
   files: z.array(z.string()),
@@ -85,10 +87,16 @@ export const WorkSchema = z.object({
   failures: z.array(
     z.object({ check: z.string(), output: z.string(), tried: z.string() }),
   ),
+  /** Findings no test could be made to fail for, for the next review. */
+  disputes: z
+    .array(z.object({ id: z.string(), tried: z.string() }))
+    .default([]),
 });
 export type Work = z.infer<typeof WorkSchema>;
 
-const FindingSchema = z.object({
+// The fields with a default came later: a review stored without them still
+// loads.
+export const FindingSchema = z.object({
   severity: z.enum(["blocker", "note"]),
   category: z.enum([
     "test",
@@ -103,8 +111,18 @@ const FindingSchema = z.object({
   line: z.number().int(),
   body: z.string(),
   changeRequest: z.boolean(),
-  /** In a repeat review: it was there last time, and not reported. */
-  late: z.boolean(),
+  /** The requirement it is about, or "". */
+  requirement: z.string().default(""),
+  /** How wrong code goes wrong; empty for other findings. */
+  proof: z
+    .object({
+      input: z.string(),
+      /** The way through the code: "src/a.ts:12". */
+      trace: z.array(z.string()),
+      actual: z.string(),
+      expected: z.string(),
+    })
+    .default({ input: "", trace: [], actual: "", expected: "" }),
 });
 export type Finding = z.infer<typeof FindingSchema>;
 
@@ -118,6 +136,16 @@ export const ReviewSchema = z.object({
       note: z.string(),
     }),
   ),
+  /** In a later review: one answer for each blocker that was open. */
+  earlier: z
+    .array(
+      z.object({
+        id: z.string(),
+        state: z.enum(["fixed", "open", "declined"]),
+        why: z.string(),
+      }),
+    )
+    .default([]),
   findings: z.array(FindingSchema),
   ownerReview: z.object({ needed: z.boolean(), reason: z.string() }),
 });

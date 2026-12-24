@@ -75,6 +75,7 @@ export const plan = (more: Partial<Plan> = {}): Plan => ({
   reviewFocus: [],
   rulings: [],
   criticAnswers: [],
+  declined: [],
   blocked: null,
   planPath: "plans/issue-7.md",
   files: ["plans/issue-7.md"],
@@ -107,6 +108,7 @@ export const work = (more: Partial<Work> = {}): Work => ({
   commits: [],
   changeRequests: [],
   failures: [],
+  disputes: [],
   ...more,
 });
 
@@ -114,10 +116,19 @@ export const review = (more: Partial<Review> = {}): Review => ({
   verdict: "approve",
   summary: "good",
   requirements: [{ id: "ACC-1", status: "ok", note: "" }],
+  earlier: [],
   findings: [],
   ownerReview: { needed: false, reason: "" },
   ...more,
 });
+
+/** What a later review's finding of wrong code needs; the file is real. */
+export const proof = {
+  input: "two orders at once",
+  trace: ["factory.json:1"],
+  actual: "stock is -1",
+  expected: "one order is refused",
+};
 
 export const blocker = (more: Partial<Review["findings"][number]> = {}) => ({
   severity: "blocker" as const,
@@ -127,6 +138,7 @@ export const blocker = (more: Partial<Review["findings"][number]> = {}) => ({
   line: 3,
   body: "wrong",
   changeRequest: false,
-  late: false,
+  requirement: "",
+  proof: { input: "", trace: [], actual: "", expected: "" },
   ...more,
 });

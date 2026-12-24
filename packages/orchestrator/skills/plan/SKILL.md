@@ -258,6 +258,17 @@ requirement keeps its ID, a removed one is struck through, a new one gets
 the next free number. Say in a ruling which request each change answers,
 and in `blocked.reason` why one cannot be answered without the owner.
 
+A requirement whose behaviour you change, or whose Kills lines you add to,
+gets a full review of its tests again. Leave the wording of the others
+exactly as it is.
+
+The reviewer's findings have an `id`. When an open one of category `test` or
+`rules` asks for more than the issue does, you may rule it out: list its `id`
+in `declined` with why, and log a `what` ruling. Findings of any other
+category say the code is wrong, and the orchestrator keeps those open
+whatever you list. When you revise the plan after the critic, list the same
+ones again. Otherwise `declined` is empty.
+
 ## Output
 
 Reply with JSON only, matching `output.schema.json`. The orchestrator

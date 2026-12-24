@@ -46,12 +46,27 @@ they were about half the cost and caught nothing the reviewer missed.)
 A gap in the tests blocks only when a requirement's own example or one of
 its Kills lines goes unchecked; the rest are notes. So is a case the plan
 ruled "left out", unless it is a security hole, loses data or breaks what
-the issue asks for. After a fix, or a new plan, the next review
-gets the review that sent the work back. It checks each of its blockers and
-what changed since. A problem the earlier version already had blocks only
-if the code itself is wrong (`late` in the reply, checked in `task.ts`).
-Before this, each round found one more test an imagined mistake would
-pass, and small tasks ran out of rounds.
+the issue asks for.
+
+An attempt gets one full review. Its findings go into a ledger
+([`src/ledger.ts`](src/ledger.ts)) with IDs such as `R1-2`, which stays with
+the task through fixes and new plans. Each later review answers the open ones
+as fixed, open or declined, and checks what changed. Code decides whether
+something new in a later review blocks:
+
+- a test or rule gap, only within 3 lines of what the task changed since the
+  last review, or for a requirement a new plan added or asks more of;
+- wrong code, a broken spec or a security hole, only with a proof: the input,
+  the way through the code, what happens and what should.
+
+New wrong code without that proof is a question: the PR waits for the owner, at
+every autonomy level. Everything else is a note in the PR. Before this, each round found one more
+test an imagined mistake would pass, and small tasks ran out of rounds.
+
+After three rejections a task with wrong code goes back to the planner once,
+and is blocked after three more. When only test or rule gaps are open, it
+opens its PR instead, with those gaps first. The owner merges that one, at
+every autonomy level.
 
 Every critic finding and reviewer blocker is also written to
 `$FACTORY_STATE_DIR/findings.jsonl`, one JSON line each. The owner promotes
@@ -90,13 +105,13 @@ it is:
 - **failed:** more resources cannot help: main does not install or check
   green, or the owner said `stop`.
 
-| Limit                                                | Where                                  |
-| ---------------------------------------------------- | -------------------------------------- |
-| 3 review rejections, then one new plan, then blocked | `flow.ts`                              |
-| 3 change requests answered by the planner            | `flow.ts`                              |
-| The same check failing the same way 3 times running  | `gates.ts`, `StallRule`                |
-| Time, spend and tokens per attempt                   | `config.ts`; labels `time:`, `budget:` |
-| A transient failure: 3 more tries, waits doubling    | `errors.ts`, `withRetries`             |
+| Limit                                                                                                                 | Where                                  |
+| --------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 3 review rejections, then one new plan, then blocked; a PR for the owner instead when only test or rule gaps are open | `flow.ts`                              |
+| 3 change requests answered by the planner                                                                             | `flow.ts`                              |
+| The same check failing the same way 3 times running                                                                   | `gates.ts`, `StallRule`                |
+| Time, spend and tokens per attempt                                                                                    | `config.ts`; labels `time:`, `budget:` |
+| A transient failure: 3 more tries, waits doubling                                                                     | `errors.ts`, `withRetries`             |
 
 Time counts only while the box is awake.
 

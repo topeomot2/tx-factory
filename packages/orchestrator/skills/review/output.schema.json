@@ -3,7 +3,14 @@
   "title": "Review (v2)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["verdict", "summary", "requirements", "findings", "ownerReview"],
+  "required": [
+    "verdict",
+    "summary",
+    "requirements",
+    "earlier",
+    "findings",
+    "ownerReview"
+  ],
   "properties": {
     "verdict": {
       "type": "string",
@@ -32,6 +39,26 @@
         }
       }
     },
+    "earlier": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "state", "why"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": ["fixed", "open", "declined"]
+          },
+          "why": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "findings": {
       "type": "array",
       "items": {
@@ -45,7 +72,8 @@
           "line",
           "body",
           "changeRequest",
-          "late"
+          "requirement",
+          "proof"
         ],
         "properties": {
           "severity": {
@@ -81,8 +109,30 @@
           "changeRequest": {
             "type": "boolean"
           },
-          "late": {
-            "type": "boolean"
+          "requirement": {
+            "type": "string"
+          },
+          "proof": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["input", "trace", "actual", "expected"],
+            "properties": {
+              "input": {
+                "type": "string"
+              },
+              "trace": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "actual": {
+                "type": "string"
+              },
+              "expected": {
+                "type": "string"
+              }
+            }
           }
         }
       }

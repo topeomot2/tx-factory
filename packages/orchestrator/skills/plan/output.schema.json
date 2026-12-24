@@ -11,6 +11,7 @@
     "reviewFocus",
     "rulings",
     "criticAnswers",
+    "declined",
     "blocked",
     "planPath",
     "files",
@@ -171,6 +172,23 @@
           }
         }
       }
+    },
+    "declined": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "why"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "The reviewer's open test and rule gaps this plan rules out, by ID"
     }
   }
 }

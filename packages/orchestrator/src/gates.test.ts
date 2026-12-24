@@ -54,6 +54,8 @@ function scene({
       changed: () => Promise.resolve(changed),
       blob: (commit, file) => Promise.resolve(blobs[`${commit}:${file}`]),
       head: no,
+      changedLines: no,
+      lineCount: no,
       reset: no,
       commitAll: no,
       ahead: no,
