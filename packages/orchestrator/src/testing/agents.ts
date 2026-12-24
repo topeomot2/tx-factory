@@ -3,7 +3,7 @@
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { Query } from "../agent.ts";
 import type { Role } from "../config.ts";
-import type { Critique, Plan, Review, Work } from "../schemas.ts";
+import type { Critique, Finding, Plan, Review, Work } from "../schemas.ts";
 
 const ROLES: Record<string, Role> = {
   Planner: "planner",
@@ -122,12 +122,19 @@ export const review = (more: Partial<Review> = {}): Review => ({
   ...more,
 });
 
-/** What a later review's finding of wrong code needs; the file is real. */
-export const proof = {
+/** Shown wrong by the fake `pnpm` while the code's value is 1 (factory.ts). */
+export const proof: Finding["proof"] = {
   input: "two orders at once",
   trace: ["factory.json:1"],
   actual: "stock is -1",
   expected: "one order is refused",
+  source: { kind: "crash", path: "", quote: "" },
+  test: {
+    path: "src/thing.test.ts",
+    code: "expect(thing).toBe(RESULT);",
+    actual: "1",
+    expected: "2",
+  },
 };
 
 export const blocker = (more: Partial<Review["findings"][number]> = {}) => ({
@@ -139,6 +146,6 @@ export const blocker = (more: Partial<Review["findings"][number]> = {}) => ({
   body: "wrong",
   changeRequest: false,
   requirement: "",
-  proof: { input: "", trace: [], actual: "", expected: "" },
+  proof,
   ...more,
 });

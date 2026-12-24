@@ -25,6 +25,8 @@ import { never, setup } from "./testing/setup.ts";
 import { commit, team } from "./testing/team.ts";
 import { work } from "./worker.ts";
 
+/** A first review sends this back as it is; wrong code needs a test. */
+const GAP = blocker({ category: "test" });
 const FIXED = [{ id: "R1-1", state: "fixed" as const, why: "" }];
 
 describe("a dry run", () => {
@@ -137,7 +139,7 @@ describe("a dry run", () => {
         },
         reviewer: () =>
           roles.filter((role) => role === "reviewer").length === 1
-            ? review({ findings: [blocker({ body: "a blocker" })] })
+            ? review({ findings: [{ ...GAP, body: "a blocker" }] })
             : review({ earlier: FIXED }),
       }),
     );
@@ -167,7 +169,7 @@ describe("a dry run", () => {
         reviewer: (session) => {
           prompts.push(session.prompt);
           return prompts.length === 1
-            ? review({ findings: [blocker({ body: "the first blocker" })] })
+            ? review({ findings: [{ ...GAP, body: "the first blocker" }] })
             : review({ earlier: FIXED });
         },
       }),
@@ -198,7 +200,7 @@ describe("a dry run", () => {
       agents({
         reviewer: () => {
           count += 1;
-          if (count === 1) return review({ findings: [blocker()] });
+          if (count === 1) return review({ findings: [GAP] });
           return count === 2
             ? review({
                 earlier: [answer("R1-1")],
@@ -214,33 +216,85 @@ describe("a dry run", () => {
     expect(deps.db.task(7)?.state).toBe("done");
     return count;
   }
-  const unproven = { ...proof, trace: ["src/thing.ts:99"] };
 
   it.each([
-    ["a test gap where nothing changed", "test", "factory.json", {}, 2],
-    ["a broken rule where nothing changed", "rules", "factory.json", {}, 2],
-    ["a test gap in what the fix changed", "test", "src/thing.ts", {}, 3],
-    ["wrong code with a proof", "correctness", "factory.json", { proof }, 3],
-    ["wrong code without one", "correctness", "src/thing.ts", {}, 2],
+    ["a test gap where nothing changed", "test", "factory.json", 2],
+    ["a broken rule where nothing changed", "rules", "factory.json", 2],
+    ["a test gap in what the fix changed", "test", "src/thing.ts", 3],
+  ] as const)("in a later review, %s", async (_name, category, path, count) => {
+    expect(await secondReview({ category, path, line: 1 })).toBe(count);
+  });
+
+  it("sends wrong code back when its test shows it, until that test passes", async () => {
+    const { repo, tree, git, agents } = setup();
+    let turns = 0;
+    const deps = createDeps(
+      repo.root,
+      agents({
+        implementer: (session) => {
+          turns += 1;
+          // The second turn says it is fixed; the third does fix it.
+          if (turns === 3) write(repo.root, "value", "2");
+          return team(session);
+        },
+        reviewer: () =>
+          turns === 1
+            ? review({ findings: [blocker()] })
+            : review({ earlier: FIXED }),
+      }),
+    );
+    addTask(deps);
+    await work(deps, never);
+    expect(deps.db.task(7)?.state).toBe("done");
+    expect(turns).toBe(3);
+    const proofs = pnpmCalls(repo.root).filter((x) => x.includes("vitest"));
+    // Twice to show it, then once after each fix.
+    expect(proofs).toHaveLength(4);
+    expect(proofs[0]).toMatch(
+      /^exec vitest run src\/factory-proof-R1-1\.test\.ts --reporter=json/,
+    );
+    expect(git("status", "--porcelain")).toBe("");
+    expect(existsSync(join(tree, "src/factory-proof-R1-1.test.ts"))).toBe(
+      false,
+    );
+  });
+
+  it.each([
     [
-      "a proof through a line that is not there",
-      "security",
-      "src/thing.ts",
-      { proof: unproven },
+      "the issue says so",
+      "It should   work.",
+      "1",
       2,
+      "approved by the reviewer;",
     ],
-  ] as const)(
-    "in a later review, %s",
-    async (_name, category, path, more, reviews) => {
-      const second = { category, path, line: 1, ...more };
-      const found =
-        "proof" in more
-          ? {
-              ...second,
-              proof: { ...more.proof, trace: [...more.proof.trace] },
-            }
-          : second;
-      expect(await secondReview(found)).toBe(reviews);
+    ["nothing says so", "It must be fast", "1", 1, "1 question(s)"],
+    ["its test shows the right result", "It should work.", "2", 1, "reviewer;"],
+  ])(
+    "weighs wrong code by its source and test: %s",
+    async (_name, quote, value, reviews, reason) => {
+      const { repo, roles, agents } = setup();
+      write(repo.root, "value", value);
+      const source = { kind: "issue" as const, path: "", quote };
+      let count = 0;
+      const deps = createDeps(
+        repo.root,
+        agents({
+          reviewer: () => {
+            if (++count > 1) return review({ earlier: FIXED });
+            return review({
+              findings: [blocker({ proof: { ...proof, source } })],
+            });
+          },
+          implementer: (session) => {
+            if (count > 0) write(repo.root, "value", "2");
+            return team(session);
+          },
+        }),
+      );
+      addTask(deps);
+      await work(deps, never);
+      expect(deps.db.task(7)?.reason).toContain(reason);
+      expect(roles.filter((role) => role === "reviewer")).toHaveLength(reviews);
     },
   );
 
@@ -292,7 +346,7 @@ describe("a dry run", () => {
         },
         reviewer: () =>
           ++reviews === 1
-            ? review({ findings: [blocker({ changeRequest: true })] })
+            ? review({ findings: [{ ...GAP, changeRequest: true }] })
             : review({ earlier: FIXED }),
       }),
     );

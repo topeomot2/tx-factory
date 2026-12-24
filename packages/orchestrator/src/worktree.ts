@@ -46,8 +46,8 @@ export interface Worktree {
   blob(commit: string, file: string): Promise<string | undefined>;
   /** Where this task changed `file` since commit `from`, in lines of HEAD. */
   changedLines(from: string, file: string): Promise<Range[]>;
-  /** How many lines a file has at HEAD, or undefined if it is not there. */
-  lineCount(file: string): Promise<number | undefined>;
+  /** A file's text at HEAD, or undefined if it is not there. */
+  text(file: string): Promise<string | undefined>;
   /** Drops every commit and change after `commit`. */
   reset(commit: string): Promise<void>;
   commitAll(message: string): Promise<void>;
@@ -209,16 +209,12 @@ export async function createWorktree({
         own.some(([start, end]) => first <= end && last >= start),
       );
     },
-    lineCount: async (file) => {
+    text: async (file) => {
       if (!isInside(file)) return undefined;
-      const found = await run(
-        path,
-        ["grep", "--count", "-e", "", "HEAD", "--", `:(literal)${file}`],
-        { allowFailure: true },
-      );
-      return found.code === 0
-        ? Number(/:(\d+)\s*$/.exec(found.stdout)?.[1])
-        : undefined;
+      const found = await run(path, ["cat-file", "blob", `HEAD:${file}`], {
+        allowFailure: true,
+      });
+      return found.code === 0 ? found.stdout : undefined;
     },
     reset: async (commit) => {
       await git("reset", "--quiet", "--hard", commit);
@@ -266,7 +262,7 @@ export async function createWorktree({
 }
 
 /** A path an agent gave that git can look up in the repo. */
-function isInside(file: string): boolean {
+export function isInside(file: string): boolean {
   return file !== "" && !isAbsolute(file) && !file.split("/").includes("..");
 }
 

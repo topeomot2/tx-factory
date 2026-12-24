@@ -121,8 +121,41 @@ export const FindingSchema = z.object({
       trace: z.array(z.string()),
       actual: z.string(),
       expected: z.string(),
+      /** Who says what should happen: a line of the issue or a spec, or a
+       * rule that always holds. */
+      source: z
+        .object({
+          kind: z.enum([
+            "none",
+            "issue",
+            "spec",
+            "crash",
+            "data-loss",
+            "security",
+          ]),
+          /** For `spec`: the file under specs/ or packages/contracts/. */
+          path: z.string(),
+          quote: z.string(),
+        })
+        .default({ kind: "none", path: "", quote: "" }),
+      /** Checks against `RESULT`, which the orchestrator fills in (proof.ts). */
+      test: z
+        .object({
+          path: z.string(),
+          code: z.string(),
+          actual: z.string(),
+          expected: z.string(),
+        })
+        .default({ path: "", code: "", actual: "", expected: "" }),
     })
-    .default({ input: "", trace: [], actual: "", expected: "" }),
+    .default({
+      input: "",
+      trace: [],
+      actual: "",
+      expected: "",
+      source: { kind: "none", path: "", quote: "" },
+      test: { path: "", code: "", actual: "", expected: "" },
+    }),
 });
 export type Finding = z.infer<typeof FindingSchema>;
 

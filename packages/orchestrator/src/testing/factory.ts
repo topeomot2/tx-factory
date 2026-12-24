@@ -19,13 +19,18 @@ import { BOT, createRepo, write, type TestRepo } from "./repo.ts";
 /**
  * Called in <root>/state/worktrees/<issue>, so one copy serves every factory
  * in this process. Logs each call; a file fail/<script> makes that script fail with
- * its text.
+ * its text. A proof's test passes when `RESULT` is what the file `value` holds.
  */
 const PNPM = `#!/bin/sh
 home=$(cd ../../.. && pwd)
 echo "$*" >>"$home/pnpm.log"
 case "$*" in
   *mutation:targets) echo '[]' ;;
+  "exec vitest run"*)
+    if grep -qxF "const RESULT = ($(cat "$home/value"));" "$4"
+    then echo '{"success":true,"numPassedTests":1,"numFailedTests":0}'
+    else echo '{"success":false,"numPassedTests":0,"numFailedTests":1}'
+    fi >"\${6#--outputFile=}" ;;
   check:owner-review)
     mkdir -p reports
     cat "$home/owner-review.json" >reports/owner-review.json ;;
@@ -58,6 +63,7 @@ export function createFactory(): TestRepo {
   });
   write(repo.root, "bin/pnpm", PNPM);
   chmodSync(join(repo.root, "bin/pnpm"), 0o755);
+  write(repo.root, "value", "1");
   write(repo.root, "owner-review.json", '{"matched":false,"rules":[]}');
   return repo;
 }

@@ -112,7 +112,10 @@ describe("a worker that is killed in the middle", () => {
           stop.abort(new Shutdown());
           return hang(session);
         },
-        reviewer: () => review({ findings: [blocker({ body: "one thing" })] }),
+        reviewer: () =>
+          review({
+            findings: [blocker({ category: "test", body: "one thing" })],
+          }),
       }),
     );
     addTask(deps);
