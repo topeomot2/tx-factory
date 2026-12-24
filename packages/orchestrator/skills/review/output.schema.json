@@ -115,7 +115,14 @@
           "proof": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["input", "trace", "actual", "expected"],
+            "required": [
+              "input",
+              "trace",
+              "actual",
+              "expected",
+              "source",
+              "test"
+            ],
             "properties": {
               "input": {
                 "type": "string"
@@ -131,6 +138,49 @@
               },
               "expected": {
                 "type": "string"
+              },
+              "source": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["kind", "path", "quote"],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "issue",
+                      "spec",
+                      "crash",
+                      "data-loss",
+                      "security"
+                    ]
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "quote": {
+                    "type": "string"
+                  }
+                }
+              },
+              "test": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["path", "code", "actual", "expected"],
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "actual": {
+                    "type": "string"
+                  },
+                  "expected": {
+                    "type": "string"
+                  }
+                }
               }
             }
           }

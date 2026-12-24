@@ -250,14 +250,14 @@ describe("what a task changed since a commit", () => {
     expect(await tree.changedLines(from, "a.txt")).toEqual([[39, 39]]);
   });
 
-  it("knows a file's length at HEAD, and nothing outside the repo", async () => {
+  it("reads a file at HEAD, and nothing outside the repo", async () => {
     const tree = await open();
     write(tree.path, "n.txt", "one\n\nthree");
     await tree.commitAll("Add n");
     write(tree.path, "n.txt", "not committed\n");
-    expect(await tree.lineCount("n.txt")).toBe(3);
+    expect(await tree.text("n.txt")).toBe("one\n\nthree");
     for (const path of ["gone.txt", "*.txt", "", "../x", "/etc/passwd"]) {
-      expect(await tree.lineCount(path)).toBeUndefined();
+      expect(await tree.text(path)).toBeUndefined();
       expect(await tree.changedLines("HEAD", path)).toEqual([]);
     }
   });

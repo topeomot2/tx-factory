@@ -1,8 +1,10 @@
 // The findings of every review in an attempt, and which of them still block.
 // The first review is the full one. Later ones close its findings and check
-// what changed, so a task ends: code decides what counts as new, not the
-// reviewer. No git or model calls here; `Facts` answers for the worktree.
+// what changed, so a task ends. Code decides what counts as new, and a claim
+// that code is wrong counts only when its own test shows it. No git or model
+// calls here; `Facts` answers for the worktree.
 import { z } from "zod";
+import type { Prover } from "./proof.ts";
 import {
   FindingSchema,
   type Finding,
@@ -47,15 +49,17 @@ export type Range = readonly [first: number, last: number];
 export interface Facts {
   /** Where this task changed a file since the last review. */
   changed(path: string): Promise<readonly Range[]>;
-  /** A file's length, or undefined if it is not there. */
-  lineCount(path: string): Promise<number | undefined>;
+  prove: Prover["prove"];
+  isFixed: Prover["isFixed"];
+  /** Whether the issue, a spec or a fixed rule says what should happen. */
+  isWritten(source: Finding["proof"]["source"]): Promise<boolean>;
 }
 
 /** How far from a change a finding's line may be and still be about it. */
 const NEAR = 3;
 
 /** A gap in the tests or the rules: the code itself may well be right. */
-export const isGap = ({ finding }: Item): boolean =>
+export const isGap = ({ finding }: Pick<Item, "finding">): boolean =>
   finding.category === "test" || finding.category === "rules";
 
 export const openItems = (ledger: Ledger): Item[] =>
@@ -81,9 +85,10 @@ export async function settle(
   },
 ): Promise<Ledger> {
   const round = (past?.ledger.round ?? 0) + 1;
-  const items = (past?.ledger.items ?? []).map((item) =>
-    answered(item, review),
-  );
+  const items: Item[] = [];
+  for (const item of past?.ledger.items ?? []) {
+    items.push(await recheck(item, review, facts));
+  }
   const replanned = newRequirements(past?.requirements ?? [], requirements);
   for (const [index, finding] of review.findings.entries()) {
     const id = `R${String(round)}-${String(index + 1)}`;
@@ -96,11 +101,35 @@ export async function settle(
       items.push({ id, state: "note", why, finding });
       continue;
     }
-    const verdict =
-      past === undefined ? BLOCKS : await judgeLater(finding, replanned, facts);
+    const verdict = !isGap({ finding })
+      ? await judgeClaim(id, finding, facts)
+      : past === undefined
+        ? BLOCKS
+        : await judgeLateGap(finding, replanned, facts);
     items.push({ id, ...verdict, finding });
   }
   return { round, items };
+}
+
+/**
+ * An open item with a test is fixed when its test says so, whatever the
+ * reviewer answers; only declining it is the reviewer's to do.
+ */
+async function recheck(
+  item: Item,
+  review: Review,
+  facts: Facts,
+): Promise<Item> {
+  const after = answered(item, review);
+  const { test } = item.finding.proof;
+  const isTested = !isGap(item) && test.code !== "";
+  if (item.state !== "open" || after.state === "declined" || !isTested) {
+    return after;
+  }
+  const isFixed = await facts.isFixed(item.id, test);
+  // Its test no longer runs, such as after a rename: the reviewer's word.
+  if (isFixed === undefined) return after;
+  return isFixed ? { ...item, state: "fixed", why: "its test passes" } : item;
 }
 
 /** An open item or a question without an answer stays as it is. */
@@ -115,44 +144,44 @@ function answered(item: Item, review: Review): Item {
 type Verdict = Pick<Item, "state" | "why">;
 const BLOCKS: Verdict = { state: "open", why: "" };
 
-/** What a later review's new blocker counts as. */
-async function judgeLater(
+/** What a later review's new gap in the tests or rules counts as. */
+async function judgeLateGap(
   finding: Finding,
   replanned: ReadonlySet<string>,
   facts: Facts,
 ): Promise<Verdict> {
-  if (finding.category === "test" || finding.category === "rules") {
-    if (replanned.has(finding.requirement)) return BLOCKS;
-    const changes = await facts.changed(finding.path);
-    const { line } = finding;
-    const isNew =
-      line === 0
-        ? changes.length > 0
-        : changes.some(
-            ([first, last]) => line >= first - NEAR && line <= last + NEAR,
-          );
-    return isNew
-      ? BLOCKS
-      : { state: "note", why: "an earlier review could have reported it" };
-  }
-  return (await isProven(finding, facts))
+  if (replanned.has(finding.requirement)) return BLOCKS;
+  const changes = await facts.changed(finding.path);
+  const { line } = finding;
+  const isNew =
+    line === 0
+      ? changes.length > 0
+      : changes.some(
+          ([first, last]) => line >= first - NEAR && line <= last + NEAR,
+        );
+  return isNew
     ? BLOCKS
-    : { state: "question", why: "it has no complete proof" };
+    : { state: "note", why: "an earlier review could have reported it" };
 }
 
-async function isProven(
-  { proof: { input, trace, actual, expected } }: Finding,
+/** What a claim that code is wrong counts as: does it happen, and is it wrong? */
+async function judgeClaim(
+  id: string,
+  { proof }: Finding,
   facts: Facts,
-): Promise<boolean> {
-  if ([input, actual, expected].some((text) => text.trim() === "")) {
-    return false;
+): Promise<Verdict> {
+  const ask = (why: string): Verdict => ({ state: "question", why });
+  if (proof.test.code.trim() === "") return ask("it has no test");
+  switch (await facts.prove(id, proof.test)) {
+    case "refuted":
+      return { state: "note", why: "its own test shows the right result" };
+    case "unclear":
+      return ask("its test does not show it");
+    case "shown":
+      return (await facts.isWritten(proof.source))
+        ? BLOCKS
+        : ask("its test shows it, but nothing written says it is wrong");
   }
-  for (const step of trace) {
-    const [, path = "", line = ""] = /^(.+):(\d+)$/.exec(step.trim()) ?? [];
-    const length = path === "" ? 0 : ((await facts.lineCount(path)) ?? 0);
-    if (Number(line) < 1 || Number(line) > length) return false;
-  }
-  return trace.length > 0;
 }
 
 /** The IDs a new plan added, or asks more of than the one before. */

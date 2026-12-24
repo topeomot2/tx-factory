@@ -56,12 +56,27 @@ something new in a later review blocks:
 
 - a test or rule gap, only within 3 lines of what the task changed since the
   last review, or for a requirement a new plan added or asks more of;
-- wrong code, a broken spec or a security hole, only with a proof: the input,
-  the way through the code, what happens and what should.
+- a claim that code is wrong, as below.
 
-New wrong code without that proof is a question: the PR waits for the owner, at
-every autonomy level. Everything else is a note in the PR. Before this, each round found one more
+Everything else is a note in the PR. Before this, each round found one more
 test an imagined mistake would pass, and small tasks ran out of rounds.
+
+A claim that code is wrong counts, in any review, only when it happens and
+something says it is wrong. The reviewer writes a test for it, and
+[`src/proof.ts`](src/proof.ts) runs that twice in the worktree: with the wrong
+result the reviewer names it must pass, with the right one it must fail. It
+also names its source: a quote from the issue, a spec or a contract, which is
+looked up, or a crash, lost data or a security hole.
+
+| The test                        | A source      | The claim                   |
+| ------------------------------- | ------------- | --------------------------- |
+| shows it                        | says so       | blocks                      |
+| shows it                        | there is none | is a question for the owner |
+| shows the right result          | any           | is a note                   |
+| shows neither, or there is none | any           | is a question for the owner |
+
+With a question open the PR waits for the owner, at every autonomy level. The
+same test runs again after a fix, and decides whether it is one.
 
 After three rejections a task with wrong code goes back to the planner once,
 and is blocked after three more. When only test or rule gaps are open, it

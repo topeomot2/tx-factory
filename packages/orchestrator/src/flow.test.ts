@@ -109,7 +109,10 @@ function scripted(script: Script) {
         minConfidence: 0.8,
         facts: {
           changed: () => Promise.resolve(script.changed ?? []),
-          lineCount: () => Promise.resolve(100),
+          prove: () => Promise.resolve("shown"),
+          // Never runs again: the reviewer's answers decide here.
+          isFixed: () => Promise.resolve(undefined),
+          isWritten: () => Promise.resolve(true),
         },
       });
       return { ...given, ledger };

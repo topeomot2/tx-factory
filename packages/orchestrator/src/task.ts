@@ -20,6 +20,7 @@ import { logFindings } from "./findings.ts";
 import type { Helpers, Shipped, StepContext } from "./flow.ts";
 import { planGates, workGates, type GateTools, type Pnpm } from "./gates.ts";
 import { asText, newRequirements, settle } from "./ledger.ts";
+import { createProver, isWritten } from "./proof.ts";
 import type { Processes } from "./processes.ts";
 import { buildPrompt, type Input } from "./prompts.ts";
 import type { HeavyQueue } from "./queue.ts";
@@ -34,6 +35,9 @@ import {
 import type { Shipper } from "./ship.ts";
 import { approveSpec } from "./specs.ts";
 import { createWorktree, MAIN, type Worktree } from "./worktree.ts";
+
+/** How long one run of a reviewer's test may take. */
+const PROOF_MS = 5 * 60_000;
 
 export interface TaskDeps {
   env: Env;
@@ -112,6 +116,19 @@ export async function openTask(
       ),
     locked: factory.locked,
   };
+  const prover = createProver(worktree.path, (args, folder, heavy) => {
+    // Code that never ends is a bug a test may show, but not for half an hour.
+    const test = (within: AbortSignal) =>
+      exec("pnpm", args, {
+        cwd: join(worktree.path, folder),
+        env: commandEnv,
+        signal: within,
+        timeoutMs: PROOF_MS,
+      });
+    return heavy
+      ? queue.heavy(runId, args.join(" "), signal, test)
+      : test(signal);
+  });
   const install = async () => {
     const result = await pnpm(["install", "--frozen-lockfile"]);
     if (result.code !== 0) {
@@ -421,7 +438,13 @@ export async function openTask(
               past === undefined
                 ? Promise.resolve([])
                 : worktree.changedLines(past.head, path),
-            lineCount: (path) => worktree.lineCount(path),
+            prove: (id, test) => prover.prove(id, test),
+            isFixed: (id, test) => prover.isFixed(id, test),
+            isWritten: (source) =>
+              isWritten(source, {
+                issue: [task.title, task.body, task.ownerNotes].join("\n"),
+                text: (path) => worktree.text(path),
+              }),
           },
         });
         return { ...review, ledger };

@@ -161,6 +161,60 @@ there and really goes wrong. If you cannot, make it a note.
 each behaviour you considered and set aside as too narrow or outside the
 task, in one line with the reason. Nothing is dropped silently.
 
+## Is it a real bug?
+
+A blocker of category `correctness`, `spec` or `security` says two things: it
+happens, and it is wrong. The orchestrator checks both, from the finding's
+`proof`. You cannot run anything; it runs your test for you.
+
+**It happens: `proof.test`.** Write one small Vitest test that calls the code
+the way a real caller does, with the input that goes wrong, and ends in an
+assertion against the name `RESULT`:
+
+```ts
+import { expect, it } from "vitest";
+import { createShop } from "./shop.ts";
+
+it("two orders for the last item", async () => {
+  const shop = createShop({ stock: 1 });
+  await Promise.allSettled([shop.order(), shop.order()]);
+  expect(await shop.stock()).toBe(RESULT);
+});
+```
+
+Do not declare `RESULT`. The orchestrator does, and runs the test twice: with
+`actual`, the wrong value you say the code gives (`-1`), where it must pass,
+and with `expected`, the right one (`0`), where it must fail. Both are
+TypeScript expressions. For code that throws, turn the outcome into a value:
+`await run().then(() => "ok", () => "threw")`.
+
+- `path` is a test file beside the code, in the package that owns it:
+  `src/**/*.test.ts`, or `*.integration.test.ts` when it needs the database or
+  another service. Imports are relative to its folder. The file need not
+  exist, and an existing one is not changed. E2E tests do not run here.
+- Look at a test nearby for the package's fakes and helpers, and use those.
+- Leave all four fields empty when no such test can show it, such as a rare
+  race or a missing safeguard, and say why in `body`.
+
+**It is wrong: `proof.source`.** Who says what should happen?
+
+- `issue`: `quote` the words of the issue, exactly.
+- `spec`: `path` is the file under `specs/` or `packages/contracts/`, and
+  `quote` its words, exactly.
+- `crash`, `data-loss` or `security`: rules that hold without being written
+  down. Use one only when that is what the test shows.
+- `none`: nothing written says so; you think it should.
+
+| The test                        | A source | The finding                 |
+| ------------------------------- | -------- | --------------------------- |
+| shows it                        | says so  | blocks                      |
+| shows it                        | `none`   | is a question: the PR waits |
+| shows the right result          | any      | is a note                   |
+| shows neither, or there is none | any      | is a question: the PR waits |
+
+A question goes to the owner, not to the implementer, so a real bug gets fixed
+sooner with a test than without one.
+
 ## A repeat review
 
 When the input holds your findings so far, you have reviewed this work
@@ -169,13 +223,18 @@ end:
 
 1. **Answer each finding whose `state` is `open`**, in `earlier`, by its
    `id`:
-   - `fixed`: the code or test now does what the finding asked for.
+   - `fixed`: the code or test now does what the finding asked for. For
+     wrong code the orchestrator runs the finding's own test again, and that
+     decides. If the test is what is wrong, answer `declined`.
    - `open`: it does not. It blocks again. So does one you do not answer.
    - `declined`: you were wrong, or it does not matter after all. The
      implementer's report lists under `disputes` the findings it could not
      make a test fail for: check what it tried before you decide.
 
-   Do not repeat any of the findings you were given in `findings`.
+   Do not repeat any of the findings you were given in `findings`, with one
+   exception: a `question` you can now show with a test. Report it again, and
+   answer the old one `declined`. Also decline a question you were wrong
+   about.
 
 2. **Review what changed** since the commit you read, by the same bar. That
    includes a test the fix made weaker, and the tests of the requirements
@@ -188,11 +247,7 @@ The orchestrator decides what a new finding is worth, from the diff:
   last review, or for a requirement the plan added or changed. Anywhere
   else it is a note. So give the exact `path` and `line`, and the
   `requirement`.
-- A `correctness`, `spec` or `security` blocker counts only with a complete
-  `proof` (see "Output"). Without one it is a `question`: it does not send
-  the work back, but the PR waits for the owner to decide. When you can prove
-  a `question` you were given, report it again with its proof and answer the
-  old one `declined`. When you were wrong about it, answer it `declined` too.
+- Wrong code counts as "Is it a real bug?" says, in every review.
 
 Do not raise the bar for a fix: a test that now checks what your blocker
 asked for is done, even if you can think of a stricter one.
@@ -244,7 +299,18 @@ Reply with JSON only, matching `output.schema.json`:
         "input": "Two orders for the last item, sent at once",
         "trace": ["apps/api/src/shop.ts:9", "apps/api/src/shop.ts:12"],
         "actual": "Both succeed and stock is -1",
-        "expected": "One is refused (SHOP-1: never sells more than the stock)"
+        "expected": "One is refused",
+        "source": {
+          "kind": "spec",
+          "path": "specs/modules/shop.md",
+          "quote": "never sells more than the stock"
+        },
+        "test": {
+          "path": "apps/api/src/shop.test.ts",
+          "code": "import { expect, it } from \"vitest\"; ...",
+          "actual": "-1",
+          "expected": "0"
+        }
       }
     }
   ],
@@ -263,12 +329,11 @@ Reply with JSON only, matching `output.schema.json`:
 - `earlier` is empty in a first review. In a repeat review it has one answer
   per open finding, each with a `why`.
 - `requirement` is the ID of the requirement the finding is about, or `""`.
-- `proof` shows that code goes wrong: the `input` or scenario, the way
-  through the code as `path:line` steps in the task's version, what happens
-  (`actual`), and what should happen (`expected`), with the issue or spec line
-  when there is one. The implementer turns it into a failing test. Give it
-  for every `correctness`, `spec` and `security` blocker; for other findings
-  leave its texts and `trace` empty.
+- `proof` is for every `correctness`, `spec` and `security` blocker: the
+  `input` or scenario, the way through the code as `path:line` steps
+  (`trace`), what happens (`actual`) and what should (`expected`), then its
+  `source` and `test` (see "Is it a real bug?"). For other findings leave its
+  texts and `trace` empty, and `source.kind` at `none`.
 - Use `line: 0` when a finding has no single line.
 
 ## Credits

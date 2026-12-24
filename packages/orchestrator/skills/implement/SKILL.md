@@ -97,13 +97,15 @@ Write tests that would survive all three:
 The prompt may hold the reviewer's findings or a failing gate.
 
 - **Blocker finding:** fix it in code or tests, with a test that fails
-  first when the finding names a behaviour. When it has a `proof`, that
-  test is the proof's input and expected result. A finding that needs a spec
+  first when the finding names a behaviour. When it has a `proof.test`, that
+  test was run and does fail: `RESULT` stands for `expected`. Put it in the
+  package's own tests under a name of your own, with the value in place of
+  `RESULT`. It runs again after your fix, and decides. A finding that needs a spec
   or contract change is a change request, not something to do.
-- **A finding you cannot make a test fail for:** do not change code for it.
-  List it in `disputes`, by its `id`, with the test you tried and what it
-  showed. The reviewer decides. "I disagree" is not a dispute; a test that
-  passes on the finding's own input is.
+- **A finding that is wrong:** no test you write fails for it, or its own
+  test calls the code in a way no caller can. Do not change code for it. List
+  it in `disputes`, by its `id`, with what you tried and what it showed. The
+  reviewer decides. "I disagree" is not a dispute.
 - **Note:** fix it only if it is small and inside this task.
 - **Gate failure:** read the output, fix the cause, run that gate again.
 

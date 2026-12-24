@@ -12,7 +12,9 @@ import { blocker, plan, proof, review } from "./testing/agents.ts";
 const { requirements } = plan();
 const facts = (changes: Range[] = []): Facts => ({
   changed: (path) => Promise.resolve(path === "src/a.ts" ? changes : []),
-  lineCount: (path) => Promise.resolve(path === "src/a.ts" ? 40 : undefined),
+  prove: () => Promise.resolve("shown"),
+  isFixed: () => Promise.resolve(undefined),
+  isWritten: () => Promise.resolve(true),
 });
 const settled = (
   given: ReturnType<typeof review>,
@@ -53,7 +55,7 @@ async function second(
 }
 
 describe("the first review", () => {
-  it("numbers its findings, and opens every sure blocker, proven or not", async () => {
+  it("numbers its findings, and opens every sure blocker", async () => {
     const ledger = await settled(
       review({
         findings: [
@@ -157,37 +159,102 @@ describe("a new gap in a later review", () => {
   });
 });
 
-describe("new wrong code in a later review", () => {
-  const good = { ...proof, trace: ["src/a.ts:1", "src/a.ts:40"] };
-  const unproven = {
-    id: "R2-1",
-    state: "question",
-    why: "it has no complete proof",
+describe("a claim that code is wrong", () => {
+  const none = { ...proof, test: { ...proof.test, code: " " } };
+  const claim = async (
+    finding: Finding,
+    instead: Partial<Facts>,
+    past?: Past,
+  ) => {
+    const ledger = await settle(review({ findings: [finding] }), {
+      past,
+      requirements,
+      minConfidence: 0.8,
+      facts: { ...facts(), ...instead },
+    });
+    const item = ledger.items.at(-1);
+    return [item?.state, item?.why];
   };
+  const proves = (result: Awaited<ReturnType<Facts["prove"]>>) => ({
+    prove: () => Promise.resolve(result),
+  });
 
   it.each(["correctness", "spec", "security"] as const)(
-    "of category %s blocks with a proof",
+    "of category %s blocks when its test shows it, in any review",
     async (category) => {
-      expect(await second(blocker({ category, proof: good }))).toMatchObject({
-        state: "open",
-      });
-      expect(await second(blocker({ category }))).toEqual(unproven);
+      const finding = blocker({ category });
+      expect(await claim(finding, {})).toEqual(["open", ""]);
+      expect(await claim(finding, {}, await reviewed())).toEqual(["open", ""]);
     },
   );
 
-  it.each([
-    ["no input", { input: " " }],
-    ["no result", { actual: "" }],
-    ["no expected result", { expected: "" }],
-    ["no path", { trace: [] }],
-    ["a step without a line", { trace: ["src/a.ts:1", "src/a.ts"] }],
-    ["a line past the end", { trace: ["src/a.ts:41"] }],
-    ["line 0", { trace: ["src/a.ts:0"] }],
-    ["a file that is not there", { trace: ["src/b.ts:1"] }],
-  ])("is a note with %s", async (_name, part) => {
-    const finding = blocker({ proof: { ...good, ...part } });
-    // Also where the code did change: a claim needs its proof everywhere.
-    expect(await second(finding, { changes: [[1, 40]] })).toEqual(unproven);
+  it("is a note when its own test shows the right result", async () => {
+    expect(await claim(blocker(), proves("refuted"))).toEqual([
+      "note",
+      "its own test shows the right result",
+    ]);
+  });
+
+  it("is a question when nothing shows it, or nothing says it is wrong", async () => {
+    expect(await claim(blocker(), proves("unclear"))).toEqual([
+      "question",
+      "its test does not show it",
+    ]);
+    expect(await claim(blocker({ proof: none }), {})).toEqual([
+      "question",
+      "it has no test",
+    ]);
+    const unwritten = { isWritten: () => Promise.resolve(false) };
+    expect(await claim(blocker(), unwritten)).toEqual([
+      "question",
+      "its test shows it, but nothing written says it is wrong",
+    ]);
+  });
+
+  it("runs the test it was given, under the finding's ID", async () => {
+    const ran: unknown[] = [];
+    const prove: Facts["prove"] = (id, test) => {
+      ran.push([id, test]);
+      return Promise.resolve("shown");
+    };
+    await claim(blocker(), { prove });
+    await claim(blocker({ category: "test" }), { prove });
+    await claim(blocker({ confidence: 0.1 }), { prove });
+    expect(ran).toEqual([["R1-1", proof.test]]);
+  });
+});
+
+describe("an earlier blocker with a test", () => {
+  const after = async (
+    isFixed: boolean | undefined,
+    state?: "fixed" | "open" | "declined",
+    category: Finding["category"] = "correctness",
+  ) => {
+    const earlier =
+      state === undefined ? [] : [{ id: "R1-1", state, why: "said so" }];
+    const ledger = await settle(review({ earlier }), {
+      past: await reviewed(blocker({ category })),
+      requirements,
+      minConfidence: 0.8,
+      facts: { ...facts(), isFixed: () => Promise.resolve(isFixed) },
+    });
+    return [ledger.items[0]?.state, ledger.items[0]?.why];
+  };
+
+  it("is fixed when its test passes, and open when it does not, whatever the reviewer says", async () => {
+    expect(await after(true)).toEqual(["fixed", "its test passes"]);
+    expect(await after(true, "open")).toEqual(["fixed", "its test passes"]);
+    expect(await after(false, "fixed")).toEqual(["open", ""]);
+  });
+
+  it("is the reviewer's to decline, or to answer when the test no longer runs", async () => {
+    expect(await after(false, "declined")).toEqual(["declined", "said so"]);
+    expect(await after(undefined, "fixed")).toEqual(["fixed", "said so"]);
+    expect(await after(undefined)).toEqual(["open", ""]);
+  });
+
+  it("does not run for a gap in the tests", async () => {
+    expect(await after(true, "open", "test")).toEqual(["open", ""]);
   });
 });
 
@@ -198,7 +265,12 @@ describe("a question", () => {
     [[{ id: "R2-1", state: "declined" as const, why: "" }], "declined"],
   ])("after the answers %j is %s", async (earlier, state) => {
     const past = await reviewed();
-    const ledger = await settled(review({ findings: [blocker()] }), { past });
+    const untested = { ...proof, test: { ...proof.test, code: "" } };
+    const ledger = await settled(
+      review({ findings: [blocker({ proof: untested })] }),
+      { past },
+    );
+    expect(ledger.items.at(-1)?.state).toBe("question");
     const next = await settled(review({ earlier }), {
       past: { ...past, ledger },
     });
