@@ -110,7 +110,14 @@ value:
 
 Do not report style, naming, wording or structure the issue does not
 care about. Do not ask for more requirements "to be safe". Each finding
-must point to a specific wrong result a user or a test would see.
+must point to a specific wrong result a user or a test would see, and cite
+the line of the issue it breaks. If no line of the issue asks for it,
+leave it out: the owner chose what this issue covers.
+
+**Size.** When the issue sets a size, a plan that goes over it because of
+requirements the issue does not ask for is an `other` finding: name the
+ones to drop. Prefer a finding that sharpens an existing requirement over
+one that adds a requirement.
 
 ## Each finding
 

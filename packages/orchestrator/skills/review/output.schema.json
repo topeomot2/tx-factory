@@ -44,7 +44,8 @@
           "path",
           "line",
           "body",
-          "changeRequest"
+          "changeRequest",
+          "late"
         ],
         "properties": {
           "severity": {
@@ -78,6 +79,9 @@
             "type": "string"
           },
           "changeRequest": {
+            "type": "boolean"
+          },
+          "late": {
             "type": "boolean"
           }
         }

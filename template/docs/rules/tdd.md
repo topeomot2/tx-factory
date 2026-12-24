@@ -33,8 +33,8 @@ rules for what makes a good test.
    test passes. Write the least code that is correct for every valid
    input. Commit, naming the requirements it turns green. Next ID.
 5. **Gates, then review.** Code runs the checks; the reviewer reads the
-   diff, and each blocker sends the work back, with the whole diff
-   reviewed again after the fix.
+   diff, and each blocker sends the work back. The next review checks
+   those blockers and what changed since.
 
 ## Hard rules
 

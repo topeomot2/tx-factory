@@ -127,5 +127,6 @@ export const blocker = (more: Partial<Review["findings"][number]> = {}) => ({
   line: 3,
   body: "wrong",
   changeRequest: false,
+  late: false,
   ...more,
 });

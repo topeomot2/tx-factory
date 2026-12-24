@@ -320,7 +320,18 @@ describe("building", () => {
     const second = review({ findings: [blocker({ body: "second" })] });
     const { f, earlier } = scripted({ reviews: [first, second, review()] });
     await runFlow(f);
-    expect(earlier).toEqual([undefined, first, second]);
+    expect(earlier[0]).toBeUndefined();
+    expect(earlier[1]).toMatchObject(first);
+    expect(earlier[2]).toMatchObject(second);
+  });
+
+  it("gives the first review of a new plan the last review of the old one", async () => {
+    const last = review({ findings: [blocker({ body: "third" })] });
+    const { f, earlier } = scripted({
+      reviews: [last, last, last, review()],
+    });
+    await runFlow(f);
+    expect(earlier[3]).toMatchObject(last);
   });
 
   it("goes back to the planner once after three rejections, then blocks", async () => {

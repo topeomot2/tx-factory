@@ -43,8 +43,15 @@ no second critique. The answers go in the PR. (A second planner and a judge
 that merged the two plans were dropped after a trial:
 they were about half the cost and caught nothing the reviewer missed.)
 
-After a fix, the next review gets the review that sent the work back, and
-checks the whole diff and each of its blockers again.
+A gap in the tests blocks only when a requirement's own example or one of
+its Kills lines goes unchecked; the rest are notes. So is a case the plan
+ruled "left out", unless it is a security hole, loses data or breaks what
+the issue asks for. After a fix, or a new plan, the next review
+gets the review that sent the work back. It checks each of its blockers and
+what changed since. A problem the earlier version already had blocks only
+if the code itself is wrong (`late` in the reply, checked in `task.ts`).
+Before this, each round found one more test an imagined mistake would
+pass, and small tasks ran out of rounds.
 
 Every critic finding and reviewer blocker is also written to
 `$FACTORY_STATE_DIR/findings.jsonl`, one JSON line each. The owner promotes
