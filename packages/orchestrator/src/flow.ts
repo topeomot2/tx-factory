@@ -9,6 +9,15 @@ import { z } from "zod";
 import type { Autonomy } from "./config.ts";
 import { Blocked } from "./errors.ts";
 import {
+  asText,
+  isGap,
+  LedgerSchema,
+  openItems,
+  ruleOut,
+  type Ledger,
+  type Past,
+} from "./ledger.ts";
+import {
   failure,
   GateResultSchema,
   StallRule,
@@ -49,11 +58,16 @@ export interface Built {
   plan: Plan;
   work: Work;
   review: Review;
+  /** Every finding of the attempt; open ones are gaps the owner must judge. */
+  ledger: Ledger;
 }
 
-/** A review that sent the work back, and the commit it read. */
-const ReviewedSchema = ReviewSchema.extend({ head: z.string() });
-export type Reviewed = z.infer<typeof ReviewedSchema>;
+/** A review, the commit it read, and the findings as they stand after it. */
+const ReviewedSchema = ReviewSchema.extend({
+  head: z.string(),
+  /** Missing in a review stored before there was a ledger. */
+  ledger: LedgerSchema.optional(),
+});
 
 /** What the flow stands on. task.ts makes the real one; tests fake it. */
 export interface Helpers {
@@ -82,13 +96,12 @@ export interface Helpers {
     context: StepContext,
   ): Promise<Work>;
   gates(lockedAt: string): Promise<GateResult>;
-  /** `previous` is the review of an earlier version, after a fix. */
-  review(plan: Plan, work: Work, previous?: Reviewed): Promise<Review>;
-  /**
-   * The findings that must be fixed: sure enough, and blocking. `again`: an
-   * earlier version was reviewed, so a test gap it had already comes too late.
-   */
-  blockers(review: Review, again: boolean): Review["findings"];
+  /** `past` is what the last review of this attempt saw and found. */
+  review(
+    plan: Plan,
+    work: Work,
+    past: Past | undefined,
+  ): Promise<Review & { ledger: Ledger }>;
   sync(context: StepContext): Promise<Sync>;
   ship(built: Built): Promise<Shipped>;
 }
@@ -114,15 +127,18 @@ export async function runFlow(f: Helpers): Promise<Shipped> {
       : [{ label: "the owner's comments", text: f.ownerNotes }];
   let rejected = false;
   let changeRequests = 0;
-  let lastReview: Reviewed | undefined;
+  let past: Past | undefined;
   for (let version = 1; ; version++) {
     const plan = await makePlan(f, `v${String(version)}`, extra);
     if (f.autonomy === "ask") f.ownerApproval(plan, version);
-    const built = await build(f, `v${String(version)}`, plan, lastReview);
+    if (past !== undefined) {
+      past = { ...past, ledger: ruleOut(past.ledger, plan.declined) };
+    }
+    const built = await build(f, `v${String(version)}`, plan, past);
     if (built.status === "approved") {
       return f.step("ship", ShippedSchema, () => f.ship({ plan, ...built }));
     }
-    lastReview = built.lastReview;
+    past = built.past;
     // Back to the planner: once after the last rejection, and a few times
     // for lines of the plan that turned out wrong.
     if (built.status === "rejected") {
@@ -141,6 +157,11 @@ export async function runFlow(f: Helpers): Promise<Shipped> {
       { label: "the plan so far", text: plan.plan },
       { label: built.status.replace("_", " "), text: built.why },
     ];
+    // A change request of the implementer's does not name them.
+    const open = past === undefined ? [] : openItems(past.ledger);
+    if (open.length > 0 && asText(open) !== built.why) {
+      extra.push({ label: "the reviewer's open findings", text: asText(open) });
+    }
   }
 }
 
@@ -234,19 +255,19 @@ export function shape(plan: Plan, findings: number): GateResult["failures"] {
 }
 
 type BuildEnd =
-  | { status: "approved"; work: Work; review: Review }
+  | { status: "approved"; work: Work; review: Review; ledger: Ledger }
   | {
       status: "rejected" | "change_request";
       why: string;
       /** For the first review of the next plan's work. */
-      lastReview: Reviewed | undefined;
+      past: Past | undefined;
     };
 
 async function build(
   f: Helpers,
   version: string,
   plan: Plan,
-  lastReview: Reviewed | undefined,
+  earlier: Past | undefined,
 ): Promise<BuildEnd> {
   let lockedAt = await f.step(`${version} lock specs`, z.string(), () =>
     f.lockSpecs(plan),
@@ -255,8 +276,7 @@ async function build(
   let feedback: Input[] | undefined = [];
   let work: Work | undefined;
   let review: Review | undefined;
-  // The last review that sent the work back, for the next one to check.
-  let rejected = lastReview;
+  let past = earlier;
   let rejections = 0;
   let conflicts = 0;
   for (let turn = 1; ; turn++) {
@@ -265,15 +285,18 @@ async function build(
     // No feedback means the code did not change except by a clean rebase.
     if (work === undefined || feedback !== undefined) {
       const given: Input[] = feedback ?? [];
+      // A turn that only fixed a gate does not repeat what no review has read.
+      const unread = review === undefined ? (work?.disputes ?? []) : [];
       work = await f.step(`${key} implement`, WorkSchema, (context) =>
         f.implement(plan, given, context),
       );
+      work = { ...work, disputes: [...unread, ...work.disputes] };
       review = undefined;
       if (work.status === "change_request") {
         return {
           status: "change_request",
           why: JSON.stringify(work.changeRequests, null, 2),
-          lastReview: rejected,
+          past,
         };
       }
       if (work.status === "stuck") {
@@ -295,41 +318,51 @@ async function build(
 
     if (review === undefined) {
       const done = work;
-      const earlier = rejected;
+      const last = past;
       const reviewed = await f.step(
         `${key} review`,
         ReviewedSchema,
         async (context) => ({
-          ...(await f.review(plan, done, earlier)),
+          ...(await f.review(plan, done, last)),
           head: context.startSha,
         }),
       );
       review = reviewed;
-      const blockers = f.blockers(review, earlier !== undefined);
-      if (blockers.length > 0) {
-        rejected = reviewed;
-        const why = JSON.stringify(blockers, null, 2);
-        if (blockers.some((finding) => finding.changeRequest)) {
-          return { status: "change_request", why, lastReview: rejected };
+      past = {
+        head: reviewed.head,
+        requirements: plan.requirements,
+        ledger: reviewed.ledger ?? firstLedger(reviewed),
+      };
+      const open = openItems(past.ledger);
+      if (open.length > 0) {
+        const why = asText(open);
+        if (open.some(({ finding }) => finding.changeRequest)) {
+          return { status: "change_request", why, past };
         }
-        if (++rejections >= MAX_REJECTIONS) {
-          return { status: "rejected", why, lastReview: rejected };
+        if (++rejections < MAX_REJECTIONS) {
+          feedback = [{ label: "the reviewer's findings", text: why }];
+          continue;
         }
-        feedback = [{ label: "the reviewer's findings", text: why }];
-        continue;
+        if (!open.every(isGap)) return { status: "rejected", why, past };
+        // No code is known to be wrong: the owner judges the gaps in the PR.
       }
     }
 
     const sync = await f.step(`${key} sync`, SyncSchema, (context) =>
       f.sync(context),
     );
-    if (sync.status === "current") return { status: "approved", work, review };
+    const ledger = past?.ledger ?? { round: 0, items: [] };
+    if (sync.status === "current") {
+      return { status: "approved", work, review, ledger };
+    }
     if (sync.status === "rebased") {
       lockedAt = sync.head;
       feedback = undefined;
-    } else if (++conflicts > 1) {
+    } else if (++conflicts > 1 || openItems(ledger).length > 0) {
       throw new Blocked(
-        `main conflicts with this task again: ${sync.files.join(", ")}`,
+        conflicts > 1
+          ? `main conflicts with this task again: ${sync.files.join(", ")}`
+          : `main conflicts with this task, and it has no reviews left: ${sync.files.join(", ")}`,
       );
     } else {
       feedback = [
@@ -340,6 +373,18 @@ async function build(
       ];
     }
   }
+}
+
+/** For a stored review without a ledger: every blocker in it is open. */
+function firstLedger(review: Review): Ledger {
+  const items = review.findings.map((finding, index) => ({
+    id: `R1-${String(index + 1)}`,
+    state:
+      finding.severity === "blocker" ? ("open" as const) : ("note" as const),
+    why: "",
+    finding,
+  }));
+  return { round: 1, items };
 }
 
 function failed(gates: GateResult): Input[] {

@@ -203,3 +203,62 @@ describe("pushing", () => {
     expect(tokens).toEqual(["fetch", "ls-remote", "push"]);
   });
 });
+
+describe("what a task changed since a commit", () => {
+  const lines = (count: number, more: Record<number, string> = {}) =>
+    Array.from(
+      { length: count },
+      (_, n) => `${more[n + 1] ?? `line ${String(n + 1)}`}\n`,
+    ).join("");
+
+  it("is the lines of HEAD it added or changed, or the place it deleted from", async () => {
+    const tree = await open();
+    write(tree.path, "new.txt", lines(20));
+    await tree.commitAll("Add new");
+    const from = await tree.head();
+    const text = lines(20, { 3: "@@ -1 +9 @@", 4: "changed" });
+    write(tree.path, "new.txt", text.replace("line 10\n", ""));
+    await tree.commitAll("Change new");
+    expect(await tree.changedLines(from, "new.txt")).toEqual([
+      [3, 4],
+      [9, 9],
+    ]);
+    expect(await tree.changedLines(from, "a.txt")).toEqual([]);
+    const last = await tree.head();
+    write(tree.path, "new.txt", "");
+    await tree.commitAll("Empty new");
+    expect(await tree.changedLines(last, "new.txt")).toEqual([[0, 0]]);
+  });
+
+  it("leaves out what main changed, after a rebase", async () => {
+    repo.pushToMain("a.txt", lines(40));
+    const tree = await open();
+    write(tree.path, "a.txt", lines(40, { 2: "mine" }));
+    await tree.commitAll("Change a");
+    const from = await tree.head();
+    repo.pushToMain("a.txt", lines(40, { 20: "theirs" }));
+    repo.pushToMain("b.txt", "theirs\n");
+    expect((await tree.sync()).status).toBe("rebased");
+    expect(await tree.changedLines(from, "a.txt")).toEqual([]);
+    expect(await tree.changedLines(from, "b.txt")).toEqual([]);
+    write(
+      tree.path,
+      "a.txt",
+      lines(40, { 2: "mine", 20: "theirs", 39: "new" }),
+    );
+    await tree.commitAll("Change a again");
+    expect(await tree.changedLines(from, "a.txt")).toEqual([[39, 39]]);
+  });
+
+  it("knows a file's length at HEAD, and nothing outside the repo", async () => {
+    const tree = await open();
+    write(tree.path, "n.txt", "one\n\nthree");
+    await tree.commitAll("Add n");
+    write(tree.path, "n.txt", "not committed\n");
+    expect(await tree.lineCount("n.txt")).toBe(3);
+    for (const path of ["gone.txt", "*.txt", "", "../x", "/etc/passwd"]) {
+      expect(await tree.lineCount(path)).toBeUndefined();
+      expect(await tree.changedLines("HEAD", path)).toEqual([]);
+    }
+  });
+});

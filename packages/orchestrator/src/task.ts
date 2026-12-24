@@ -19,6 +19,7 @@ import { childEnv, createExec } from "./exec.ts";
 import { logFindings } from "./findings.ts";
 import type { Helpers, Shipped, StepContext } from "./flow.ts";
 import { planGates, workGates, type GateTools, type Pnpm } from "./gates.ts";
+import { asText, newRequirements, settle } from "./ledger.ts";
 import type { Processes } from "./processes.ts";
 import { buildPrompt, type Input } from "./prompts.ts";
 import type { HeavyQueue } from "./queue.ts";
@@ -370,7 +371,7 @@ export async function openTask(
       return workGates(tools, { lockedAt });
     },
 
-    review: (plan, work, previous) =>
+    review: (plan, work, past) =>
       unchanged(async () => {
         const base = await worktree.mergeBase();
         const review = await agent(
@@ -380,10 +381,11 @@ export async function openTask(
             ...facts,
             `Base commit: ${base} (see \`git diff ${base} HEAD\`)`,
             `Requirements: ${plan.requirements.map((x) => x.id).join(", ")}`,
-            ...(previous === undefined
+            ...(past === undefined
               ? []
               : [
-                  `You reviewed this work before, at commit ${previous.head}: your review is below. Follow "A repeat review": check each of its blockers, then what changed since (\`git diff ${previous.head} HEAD\`).`,
+                  `You reviewed this work before, at commit ${past.head}: your findings are below. Follow "A repeat review": answer each open one, then check what changed since (\`git diff ${past.head} HEAD\`).`,
+                  `Requirements the plan added or changed since: ${[...newRequirements(past.requirements, plan.requirements)].join(", ") || "none"}`,
                 ]),
           ],
           [
@@ -392,12 +394,12 @@ export async function openTask(
               label: "the implementer's report",
               text: JSON.stringify(work, null, 2),
             },
-            ...(previous === undefined
+            ...(past === undefined
               ? []
               : [
                   {
-                    label: "your review of an earlier version",
-                    text: JSON.stringify(previous, null, 2),
+                    label: "your findings so far",
+                    text: asText(past.ledger.items),
                   },
                 ]),
           ],
@@ -410,22 +412,20 @@ export async function openTask(
             (finding) => finding.severity === "blocker",
           ),
         });
-        return review;
+        const ledger = await settle(review, {
+          past,
+          requirements: plan.requirements,
+          minConfidence: factory.minBlockerConfidence,
+          facts: {
+            changed: (path) =>
+              past === undefined
+                ? Promise.resolve([])
+                : worktree.changedLines(past.head, path),
+            lineCount: (path) => worktree.lineCount(path),
+          },
+        });
+        return { ...review, ledger };
       }),
-
-    blockers: (review, again) =>
-      review.findings.filter(
-        (finding) =>
-          finding.severity === "blocker" &&
-          finding.confidence >= factory.minBlockerConfidence &&
-          // Wrong code always blocks. A test gap has one review to come up
-          // in, or each round finds another and the task never ends.
-          !(
-            again &&
-            finding.late &&
-            (finding.category === "test" || finding.category === "rules")
-          ),
-      ),
 
     sync: async (context) => {
       // Someone else may have merged an answer to this issue by now.

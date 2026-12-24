@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { lockProcess } from "./db.ts";
+import { blocker, review } from "./testing/agents.ts";
 import { addTask, createDeps } from "./testing/factory.ts";
 import { hang, never, setup } from "./testing/setup.ts";
 import { commit, team } from "./testing/team.ts";
@@ -96,5 +97,38 @@ describe("a worker that is killed in the middle", () => {
     expect(existsSync(join(tree, "plans/half.md"))).toBe(false);
     expect(roles.filter((role) => role === "planner")).toHaveLength(2);
     expect(roles.filter((role) => role === "critic")).toHaveLength(1);
+  });
+
+  it("keeps the findings of a review when it stops before the next one", async () => {
+    const { repo, roles, agents } = setup();
+    const stop = new AbortController();
+    const prompts: string[] = [];
+    let built = 0;
+    const deps = createDeps(
+      repo.root,
+      agents({
+        implementer: (session) => {
+          if (++built === 1) return team(session);
+          stop.abort(new Shutdown());
+          return hang(session);
+        },
+        reviewer: () => review({ findings: [blocker({ body: "one thing" })] }),
+      }),
+    );
+    addTask(deps);
+    await work(deps, stop.signal);
+    expect(deps.db.task(7)?.state).toBe("queued");
+
+    const query = agents({
+      reviewer: (session) => {
+        prompts.push(session.prompt);
+        return review({ earlier: [{ id: "R1-1", state: "fixed", why: "" }] });
+      },
+    });
+    await work({ ...deps, query }, never);
+    expect(deps.db.task(7)?.state).toBe("done");
+    expect(roles.filter((role) => role === "reviewer")).toHaveLength(2);
+    expect(prompts[0]).toContain('"id": "R1-1"');
+    expect(prompts[0]).toContain("one thing");
   });
 });

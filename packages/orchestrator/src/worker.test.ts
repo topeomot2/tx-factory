@@ -14,14 +14,18 @@ import {
   critique,
   finding,
   plan,
+  proof,
   review,
   type Session,
+  work as done,
 } from "./testing/agents.ts";
 import { addTask, createDeps, pnpmCalls } from "./testing/factory.ts";
 import { write } from "./testing/repo.ts";
 import { never, setup } from "./testing/setup.ts";
 import { commit, team } from "./testing/team.ts";
 import { work } from "./worker.ts";
+
+const FIXED = [{ id: "R1-1", state: "fixed" as const, why: "" }];
 
 describe("a dry run", () => {
   it("takes a task from its issue through the review, with real commits", async () => {
@@ -134,7 +138,7 @@ describe("a dry run", () => {
         reviewer: () =>
           roles.filter((role) => role === "reviewer").length === 1
             ? review({ findings: [blocker({ body: "a blocker" })] })
-            : review(),
+            : review({ earlier: FIXED }),
       }),
     );
     addTask(deps);
@@ -154,7 +158,7 @@ describe("a dry run", () => {
     expect(deps.db.task(7)?.state).toBe("done");
   });
 
-  it("shows a review after a fix the review that sent the work back", async () => {
+  it("shows a review after a fix the findings that sent the work back", async () => {
     const { repo, agents } = setup();
     const prompts: string[] = [];
     const deps = createDeps(
@@ -164,7 +168,7 @@ describe("a dry run", () => {
           prompts.push(session.prompt);
           return prompts.length === 1
             ? review({ findings: [blocker({ body: "the first blocker" })] })
-            : review();
+            : review({ earlier: FIXED });
         },
       }),
     );
@@ -172,21 +176,23 @@ describe("a dry run", () => {
     await work(deps, never);
     expect(deps.db.task(7)?.state).toBe("done");
     expect(prompts).toHaveLength(2);
-    const given = 'source="your review of an earlier version"';
+    const given = 'source="your findings so far"';
     expect(prompts[0]).not.toContain(given);
     expect(prompts[1]).toContain(given);
     expect(prompts[1]).toContain("the first blocker");
-    expect(prompts[1]).toMatch(/at commit [0-9a-f]{40}: your review is below/);
+    expect(prompts[1]).toMatch(
+      /at commit [0-9a-f]{40}: your findings are below/,
+    );
   });
 
-  it.each([
-    ["a late test gap", { category: "test", late: true }, 2],
-    ["a late rule problem", { category: "rules", late: true }, 2],
-    ["a test gap in what changed", { category: "test", late: false }, 3],
-    ["late wrong code", { category: "correctness", late: true }, 3],
-  ] as const)("in a repeat review, %s", async (_name, finding, reviews) => {
+  /** A first review with a blocker, then `second`, then approval. */
+  async function secondReview(
+    second: Parameters<typeof blocker>[0],
+    instead: Parameters<ReturnType<typeof setup>["agents"]>[0] = {},
+  ) {
     const { repo, agents } = setup();
     let count = 0;
+    const answer = (id: string) => ({ id, state: "fixed" as const, why: "" });
     const deps = createDeps(
       repo.root,
       agents({
@@ -194,32 +200,66 @@ describe("a dry run", () => {
           count += 1;
           if (count === 1) return review({ findings: [blocker()] });
           return count === 2
-            ? review({ findings: [blocker(finding)] })
-            : review();
+            ? review({
+                earlier: [answer("R1-1")],
+                findings: [blocker(second)],
+              })
+            : review({ earlier: [answer("R2-1")] });
         },
+        ...instead,
       }),
     );
     addTask(deps);
     await work(deps, never);
     expect(deps.db.task(7)?.state).toBe("done");
-    expect(count).toBe(reviews);
-  });
+    return count;
+  }
+  const unproven = { ...proof, trace: ["src/thing.ts:99"] };
 
-  it("does not take a finding of a first review as late", async () => {
-    const { repo, agents } = setup();
-    let count = 0;
-    const deps = createDeps(
-      repo.root,
-      agents({
-        reviewer: () =>
-          ++count === 1
-            ? review({ findings: [blocker({ category: "test", late: true })] })
-            : review(),
-      }),
+  it.each([
+    ["a test gap where nothing changed", "test", "factory.json", {}, 2],
+    ["a broken rule where nothing changed", "rules", "factory.json", {}, 2],
+    ["a test gap in what the fix changed", "test", "src/thing.ts", {}, 3],
+    ["wrong code with a proof", "correctness", "factory.json", { proof }, 3],
+    ["wrong code without one", "correctness", "src/thing.ts", {}, 2],
+    [
+      "a proof through a line that is not there",
+      "security",
+      "src/thing.ts",
+      { proof: unproven },
+      2,
+    ],
+  ] as const)(
+    "in a later review, %s",
+    async (_name, category, path, more, reviews) => {
+      const second = { category, path, line: 1, ...more };
+      const found =
+        "proof" in more
+          ? {
+              ...second,
+              proof: { ...more.proof, trace: [...more.proof.trace] },
+            }
+          : second;
+      expect(await secondReview(found)).toBe(reviews);
+    },
+  );
+
+  it("still blocks on a test that the fix weakened", async () => {
+    let turns = 0;
+    const lines = Array.from({ length: 40 }, (_, n) => `line(${String(n)});`);
+    const count = await secondReview(
+      { category: "test", path: "src/a.test.ts", line: 20 },
+      {
+        implementer: (session) => {
+          turns += 1;
+          const kept = lines.filter((_, n) => turns === 1 || n !== 19);
+          const more = turns > 2 ? ["// fixed"] : [];
+          commit(session, "src/a.test.ts", [...kept, ...more, ""].join("\n"));
+          return done();
+        },
+      },
     );
-    addTask(deps);
-    await work(deps, never);
-    expect(count).toBe(2);
+    expect(count).toBe(3);
   });
 
   it("records the approval of requirements a re-plan adds, in files its plan does not list", async () => {
@@ -253,7 +293,7 @@ describe("a dry run", () => {
         reviewer: () =>
           ++reviews === 1
             ? review({ findings: [blocker({ changeRequest: true })] })
-            : review(),
+            : review({ earlier: FIXED }),
       }),
     );
     addTask(deps);

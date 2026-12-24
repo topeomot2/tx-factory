@@ -97,8 +97,13 @@ Write tests that would survive all three:
 The prompt may hold the reviewer's findings or a failing gate.
 
 - **Blocker finding:** fix it in code or tests, with a test that fails
-  first when the finding names a behaviour. A finding that needs a spec
+  first when the finding names a behaviour. When it has a `proof`, that
+  test is the proof's input and expected result. A finding that needs a spec
   or contract change is a change request, not something to do.
+- **A finding you cannot make a test fail for:** do not change code for it.
+  List it in `disputes`, by its `id`, with the test you tried and what it
+  showed. The reviewer decides. "I disagree" is not a dispute; a test that
+  passes on the finding's own input is.
 - **Note:** fix it only if it is small and inside this task.
 - **Gate failure:** read the output, fix the cause, run that gate again.
 
@@ -126,7 +131,7 @@ Reply with JSON only, matching `output.schema.json`:
 - `stuck`: a step stalled; `failures` says where.
 
 List every requirement with its status and test names, each safeguard
-with the file and function that builds it, and every failing check by
+with the file and function that builds it, each disputed finding, and every failing check by
 name, including failures you did not cause. Never report `done` while
 anything fails.
 
