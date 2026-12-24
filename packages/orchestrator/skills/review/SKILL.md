@@ -44,8 +44,8 @@ likeliest way a wrong change gets through.
    match the spec's example: not `expect(true)`, not a value read back
    from the code under test, not an expected value computed the way the
    code computes it, and not an assertion that passes whatever the code
-   does. The plan's **Kills** lines name wrong implementations to check
-   it against.
+   does. The plan's **Kills** lines name the wrong implementations it
+   must fail on: check it against each one.
 2. **Level.** The test runs at the level the plan gives: a `product`
    requirement is an E2E test, a `property` requirement a property test.
 3. **Review Focus.** Each Review Focus line has the requirement or
@@ -67,14 +67,18 @@ likeliest way a wrong change gets through.
 8. **Rules.** No new `any`, casts, lint suppressions or skipped tests
    without a reason (`AGENTS.md`, "Done means"); words match the glossary.
 
-A weak test is a blocker only when the requirement itself goes unchecked:
-it has no test, or its test still passes when the code does not do what
-the requirement says for its own example. The test then has the status
-`weak-test`.
+A weak test is a blocker only when it misses something the plan pinned:
+
+- the requirement has no test, or its test still passes when the code does
+  not do what the requirement says for its own example; or
+- its tests would pass on a wrong implementation that one of the
+  requirement's Kills lines names.
+
+The requirement then has the status `weak-test`.
 
 Every other gap is a **note**, with the requirement's status `ok`: an
 input, header, log line or code path the requirement does not name, or a
-wrong implementation you can imagine but this code is not. There is always
+wrong implementation you can imagine but no Kills line names. There is always
 one more of those, and the mutation floor already checks how much the
 tests catch. If you think the code itself is wrong there, show it under
 Part 2 instead.
@@ -86,6 +90,11 @@ state or failure the code will meet. **A spec's silence is not
 permission:** where the spec says nothing, judge the code by what a
 reasonable user or caller would expect, and grade a problem by its effect
 on them.
+
+**A ruling is not silence.** Read the plan's **Rulings**. A case it logs as
+"left out" was decided, and the owner sees it in the PR: it is a note, not
+a blocker and not a change request. It still blocks when it is a security
+hole, loses or corrupts data, or breaks something the issue asks for.
 
 Read each changed path in full, with its callers, and look for:
 
@@ -130,14 +139,16 @@ A finding is a **blocker** only when all of these hold:
 - It gives wrong results whatever the input, or **ordinary use or a
   realistic input** triggers it. Name that input or scenario in the
   finding; for security, name the exploit. For a weak test, name the
-  requirement whose own example goes unchecked instead.
+  requirement, and its example or the Kills line that goes unchecked,
+  instead.
 - You checked it in the code: you traced the path, and nothing elsewhere
   (a caller, a framework default, middleware) already prevents it.
 - The author would fix it if they knew.
 
 Everything else still worth saying is a **note**: a problem that needs an
 unusual input, timing or browser state; a test gap beyond the
-requirement's own example; anything you are not sure is real.
+requirement's own example and Kills lines; a case the plan left out;
+anything you are not sure is real.
 Report what a senior engineer would raise; style, naming and what types
 or lint already catch stay out. Refactoring suggestions are findings only
 if the code is wrong without them.
@@ -167,8 +178,10 @@ asked for is done, even if you can think of a stricter one.
 
 ## Verdict
 
-- `approve`: every requirement has a test of its own example and correct
-  code, there is no special-casing or missing safeguard, and no blocker.
+- `approve`: every requirement has correct code and tests that check its
+  own example and Kills lines, there is no special-casing or missing
+  safeguard, and no blocker. In a repeat review, late test gaps are notes
+  and do not stand in the way.
 - `changes`: at least one blocker. Each says what is wrong, where (`path`
   and `line` in the task's version), what triggers it, and what the code
   or test must do instead, so the implementer can fix it without asking.

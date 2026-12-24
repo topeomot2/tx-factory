@@ -43,8 +43,10 @@ no second critique. The answers go in the PR. (A second planner and a judge
 that merged the two plans were dropped after a trial:
 they were about half the cost and caught nothing the reviewer missed.)
 
-A gap in the tests blocks only when a requirement's own example goes
-unchecked; the rest are notes. After a fix, or a new plan, the next review
+A gap in the tests blocks only when a requirement's own example or one of
+its Kills lines goes unchecked; the rest are notes. So is a case the plan
+ruled "left out", unless it is a security hole, loses data or breaks what
+the issue asks for. After a fix, or a new plan, the next review
 gets the review that sent the work back. It checks each of its blockers and
 what changed since. A problem the earlier version already had blocks only
 if the code itself is wrong (`late` in the reply, checked in `task.ts`).
